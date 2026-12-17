@@ -122,8 +122,9 @@ export default function App() {
     readStorage(STORAGE_KEYS.compareIds, [])
   );
 
-  // Resolve Kakao Maps JS key and REST availability at runtime from server config
+  // Resolve Kakao Maps JS key at runtime only when build-time VITE env was empty (e.g. Node server runtime injection)
   useEffect(() => {
+    if (BUILD_TIME_KAKAO_JS_KEY.length > 0) return;
     let cancelled = false;
     fetch('/api/config/maps')
       .then((res) => (res.ok ? res.json() : null))

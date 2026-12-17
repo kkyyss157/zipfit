@@ -2619,7 +2619,7 @@ export function MapWorkspace({
               <button
                 type="button"
                 onClick={() => setShowDongZones((prev) => !prev)}
-                title="마우스 이동 시 동 영역 확대 및 색상 강조"
+                title="동별 영역 및 평균 가격 표시"
                 className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border shadow-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   showDongZones
                     ? 'bg-violet-600 text-white border-violet-700 hover:bg-violet-700'
@@ -2627,7 +2627,7 @@ export function MapWorkspace({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>동 영역 강조</span>
+                <span>동영역 평균가격</span>
               </button>
 
               <div className="flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-1">
