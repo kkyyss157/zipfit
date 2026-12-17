@@ -70,7 +70,9 @@ function readStorage<T>(key: string, fallback: T): T {
 export default function App() {
   const [kakaoJsKey, setKakaoJsKey] = useState<string>(BUILD_TIME_KAKAO_JS_KEY);
   const [kakaoRestConfigured, setKakaoRestConfigured] = useState<boolean>(false);
-  const [isResolvingMapsKey, setIsResolvingMapsKey] = useState<boolean>(true);
+  const [isResolvingMapsKey, setIsResolvingMapsKey] = useState<boolean>(
+    BUILD_TIME_KAKAO_JS_KEY.length === 0
+  );
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEYS.theme);
