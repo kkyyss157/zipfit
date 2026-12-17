@@ -155,6 +155,17 @@ export function getStressDsrAddRatePct(profile: UserFinanceProfile): number {
   return Math.round(base * weight * 100) / 100;
 }
 
+export function getEffectiveLtvPct(profile: UserFinanceProfile): number {
+  const fallback = profile.isFirstTimeBuyer ? 80 : 70;
+  if (
+    typeof profile.ltvLimitPct === 'number' &&
+    Number.isFinite(profile.ltvLimitPct)
+  ) {
+    return Math.min(100, Math.max(0, Math.round(profile.ltvLimitPct)));
+  }
+  return fallback;
+}
+
 /**
  * 사용자 금융 프로필 기반 매매 + 전세 최대 가용 예산 산출
  */
@@ -179,8 +190,8 @@ export function calculateUserBudget(profile: UserFinanceProfile): BudgetResult {
     )
   );
 
-  const ltvRatio = profile.isFirstTimeBuyer ? 0.8 : 0.7;
-  // 생애최초 LTV 80%는 보통 6억 대출 한도 캡 고려, 일반 70%
+  const ltvRatio = getEffectiveLtvPct(profile) / 100;
+  // 사용자 설정 LTV 비율 반영 (기본 생애최초 80%, 일반 70%)
   const rawMaxPriceByCashAndLtv = Math.round(
     profile.cashMan / (1 - ltvRatio + 0.035)
   );

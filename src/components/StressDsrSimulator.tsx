@@ -59,7 +59,7 @@ export function StressDsrSimulator({
         <div>
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
             <TrendingDown className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            02-1. 스트레스 DSR 단계별 대출 한도 · 월 상환액 실시간 시뮬레이터
+            스트레스 DSR 단계별 대출 한도 · 월 상환액 실시간 시뮬레이터
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             동일한 소득·현금 조건에서 스트레스 DSR 단계(미적용 → 1단계 → 2단계 → 3단계)와 금리 유형에 따라 주담대 한도와 월 상환액이 얼마나 줄어드는지 실시간 비교합니다.

@@ -1,13 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  AdvancedMarker,
-  InfoWindow,
-  Map as GoogleMap,
-  useAdvancedMarkerRef,
-  useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
-import {
   AlertTriangle,
   ArrowRightLeft,
   Bike,
@@ -40,8 +32,13 @@ import {
   UserFinanceProfile,
   WorkplaceTarget,
 } from '../types/housing';
+import type {
+  KakaoCircleInstance,
+  KakaoMapInstance,
+  KakaoMouseEvent,
+} from '../types/kakaoMaps';
 import {
-  buildComplexFromGooglePlace,
+  buildComplexFromKakaoPlace,
   inferLawdCodesFromComplexes,
 } from '../data/districtModels';
 import {
@@ -49,16 +46,28 @@ import {
   KOREA_REGIONS,
   resolveRegionSelection,
 } from '../data/koreaRegions';
+import {NATIONWIDE_PRESALE_COMPLEXES} from '../data/presaleComplexes';
 import {
   evaluateComplexAffordability,
   formatEok,
   formatMonthlyMan,
+  getEffectiveLtvPct,
 } from '../utils/finance';
 import {evaluateComplexRisk} from '../utils/risk';
 import {estimateTransitMinutes} from '../utils/commute';
+import {searchKakaoKeyword} from '../utils/kakaoPlaces';
+import {
+  KakaoCustomOverlay,
+  KakaoMapCanvas,
+  useKakaoMapsSdk,
+} from './KakaoMapProvider';
 import {WorkplacePicker} from './WorkplacePicker';
 import {ComplexDetailDrawer} from './ComplexDetailDrawer';
-import {RouteOverlay, RouteOverlayState} from '../hooks/useRouteCalculator';
+import {
+  RouteOverlay,
+  RouteOverlayState,
+  TravelMode,
+} from '../hooks/useRouteCalculator';
 import {
   BANK_RATE_DISCLAIMER,
   BANK_RATE_PRESETS,
@@ -228,8 +237,12 @@ export function MapWorkspace({
   onOpenCompareView,
   isDarkMode,
 }: MapWorkspaceProps) {
-  const map = useMap();
-  const placesLib = useMapsLibrary('places');
+  const {isLoaded: isKakaoSdkLoaded, restConfigured: isKakaoRestConfigured} =
+    useKakaoMapsSdk();
+  const [map, setMap] = useState<KakaoMapInstance | null>(null);
+  const [kakaoMapType, setKakaoMapType] = useState<'roadmap' | 'skyview'>(
+    'roadmap'
+  );
 
   const [searchInput, setSearchInput] = useState('');
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(
@@ -248,7 +261,7 @@ export function MapWorkspace({
     'wp1' | 'wp2' | null
   >(null);
   const [activeTravelMode, setActiveTravelMode] =
-    useState<google.maps.TravelModeString>('TRANSIT');
+    useState<TravelMode>('TRANSIT');
   const [routeState, setRouteState] = useState<RouteOverlayState>({
     status: 'idle',
     measurement: null,
@@ -263,15 +276,14 @@ export function MapWorkspace({
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [showUserLocationInfo, setShowUserLocationInfo] = useState(false);
-  const [userMarkerRef, userMarker] = useAdvancedMarkerRef();
   const watchIdRef = useRef<number | null>(null);
-  const accuracyCircleRef = useRef<google.maps.Circle | null>(null);
+  const accuracyCircleRef = useRef<KakaoCircleInstance | null>(null);
 
   // Interactive Dong hover enlargement & coloring state
   const [showDongZones, setShowDongZones] = useState(true);
   const [hoveredDongName, setHoveredDongName] = useState<string | null>(null);
   const [hoveredComplexId, setHoveredComplexId] = useState<string | null>(null);
-  const dongCirclesRef = useRef<Record<string, google.maps.Circle>>({});
+  const dongCirclesRef = useRef<Record<string, KakaoCircleInstance>>({});
   const dongZonesRef = useRef<DongZone[]>([]);
 
   // Nearby transit (bus, subway, train) walking & cycling routes for selected apartment
@@ -288,6 +300,14 @@ export function MapWorkspace({
   const [mobileMapSize, setMobileMapSize] = useState<
     'small' | 'medium' | 'large'
   >('medium');
+  const [presaleSidoCode, setPresaleSidoCode] = useState<string>('ALL');
+  const [presaleStageFilter, setPresaleStageFilter] = useState<
+    'ALL' | '청약접수중' | '선착순분양' | '분양예정'
+  >('ALL');
+  const [presaleSearchText, setPresaleSearchText] = useState<string>('');
+  const prevDealModeRef = useRef<DealMode>(dealMode);
+  const currentDealModeRef = useRef<DealMode>(dealMode);
+  currentDealModeRef.current = dealMode;
 
   // Deduplicate Places API text searches per query
   const sessionSearchCacheRef = useRef<Record<string, ApartmentComplex[]>>({});
@@ -302,9 +322,11 @@ export function MapWorkspace({
   const effectiveQuery = activeSearchQuery || regionSelection.searchQuery;
   const queryKey = `${selectedDistrictId}::${effectiveQuery}`;
 
+  const canSearchKakao = isKakaoSdkLoaded || isKakaoRestConfigured;
+
   const fetchComplexes = useCallback(
     async (forceRetry = false) => {
-      if (!placesLib) return;
+      if (!canSearchKakao) return;
 
       if (!forceRetry && sessionSearchCacheRef.current[queryKey]) {
         const cached = sessionSearchCacheRef.current[queryKey];
@@ -321,24 +343,10 @@ export function MapWorkspace({
       setPlacesError(null);
 
       try {
-        const {places} = await placesLib.Place.searchByText({
-          textQuery: effectiveQuery,
-          fields: [
-            'id',
-            'displayName',
-            'formattedAddress',
-            'location',
-            'rating',
-            'userRatingCount',
-          ],
-          language: 'ko',
-          region: 'kr',
-          maxResultCount: 15,
-          internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-        } as google.maps.places.SearchByTextRequest);
+        const docs = await searchKakaoKeyword(effectiveQuery, {size: 15});
 
-        let enriched = (places ?? [])
-          .map((p) => buildComplexFromGooglePlace(p, selectedDistrictId))
+        let enriched = (docs ?? [])
+          .map((doc) => buildComplexFromKakaoPlace(doc, selectedDistrictId))
           .filter((item): item is ApartmentComplex => item !== null);
 
         if (enriched.length > 0) {
@@ -364,24 +372,24 @@ export function MapWorkspace({
             if (matchRes.ok) {
               const payload = (await matchRes.json()) as {
                 configured?: boolean;
-                    matches?: Record<
-                      string,
-                      {
-                        matchedName: string;
-                        umdNm?: string;
-                        areaSqm?: number;
-                        areaPyeong?: number;
-                        buildYear?: number;
-                        salePriceMan?: number;
-                        latestSaleDate?: string;
-                        saleCount: number;
-                        jeonsePriceMan?: number;
-                        latestJeonseDate?: string;
-                        jeonseCount: number;
-                        households?: number;
-                        parkingPerUnit?: number;
-                      }
-                    >;
+                matches?: Record<
+                  string,
+                  {
+                    matchedName: string;
+                    umdNm?: string;
+                    areaSqm?: number;
+                    areaPyeong?: number;
+                    buildYear?: number;
+                    salePriceMan?: number;
+                    latestSaleDate?: string;
+                    saleCount: number;
+                    jeonsePriceMan?: number;
+                    latestJeonseDate?: string;
+                    jeonseCount: number;
+                    households?: number;
+                    parkingPerUnit?: number;
+                  }
+                >;
               };
 
               if (!payload.configured) {
@@ -429,23 +437,38 @@ export function MapWorkspace({
         lastLoadedQueryKeyRef.current = queryKey;
         onComplexesLoaded(selectedDistrictId, enriched);
 
-        if (map && enriched.length > 0 && typeof google !== 'undefined') {
-          const bounds = new google.maps.LatLngBounds();
-          enriched.forEach((c) => bounds.extend({lat: c.lat, lng: c.lng}));
-          map.fitBounds(bounds, 56);
+        if (
+          map &&
+          enriched.length > 0 &&
+          window.kakao?.maps &&
+          currentDealModeRef.current !== 'presale'
+        ) {
+          const kakaoMaps = window.kakao.maps;
+          const bounds = new kakaoMaps.LatLngBounds();
+          enriched.forEach((c) =>
+            bounds.extend(new kakaoMaps.LatLng(c.lat, c.lng))
+          );
+          map.setBounds(bounds, 56, 56, 56, 56);
         }
       } catch (err) {
-        console.error('Places searchByText failed:', err);
+        console.error('Kakao keyword search failed:', err);
         lastLoadedQueryKeyRef.current = queryKey;
         setPlacesError(
-          '아파트 위치 데이터를 불러오지 못했습니다. 네트워크 또는 API 한도를 확인해 주세요.'
+          '아파트 위치 데이터를 불러오지 못했습니다. 카카오 앱 키와 도메인 등록 상태를 확인해 주세요.'
         );
       } finally {
         inFlightSearchRef.current = null;
         setIsLoadingPlaces(false);
       }
     },
-    [placesLib, queryKey, selectedDistrictId, effectiveQuery, onComplexesLoaded, map]
+    [
+      canSearchKakao,
+      queryKey,
+      selectedDistrictId,
+      effectiveQuery,
+      onComplexesLoaded,
+      map,
+    ]
   );
 
   useEffect(() => {
@@ -459,14 +482,18 @@ export function MapWorkspace({
       map &&
       complexes.length > 0 &&
       !hasFittedInitialRef.current &&
-      typeof google !== 'undefined'
+      dealMode !== 'presale' &&
+      window.kakao?.maps
     ) {
       hasFittedInitialRef.current = true;
-      const bounds = new google.maps.LatLngBounds();
-      complexes.forEach((c) => bounds.extend({lat: c.lat, lng: c.lng}));
-      map.fitBounds(bounds, 56);
+      const kakaoMaps = window.kakao.maps;
+      const bounds = new kakaoMaps.LatLngBounds();
+      complexes.forEach((c) =>
+        bounds.extend(new kakaoMaps.LatLng(c.lat, c.lng))
+      );
+      map.setBounds(bounds, 56, 56, 56, 56);
     }
-  }, [map, complexes]);
+  }, [map, complexes, dealMode]);
 
   const stopLocationWatch = useCallback(() => {
     if (
@@ -494,10 +521,10 @@ export function MapWorkspace({
       return;
     }
 
-    if (userLocation && map) {
-      map.panTo({lat: userLocation.lat, lng: userLocation.lng});
-      if ((map.getZoom() ?? 0) < 14) {
-        map.setZoom(14);
+    if (userLocation && map && window.kakao?.maps) {
+      map.panTo(new window.kakao.maps.LatLng(userLocation.lat, userLocation.lng));
+      if (map.getLevel() > 4) {
+        map.setLevel(4);
       }
     }
 
@@ -514,10 +541,10 @@ export function MapWorkspace({
         setUserLocation(nextLoc);
         setIsLocating(false);
 
-        if (map) {
-          map.panTo({lat: nextLoc.lat, lng: nextLoc.lng});
-          if ((map.getZoom() ?? 0) < 14) {
-            map.setZoom(14);
+        if (map && window.kakao?.maps) {
+          map.panTo(new window.kakao.maps.LatLng(nextLoc.lat, nextLoc.lng));
+          if (map.getLevel() > 4) {
+            map.setLevel(4);
           }
         }
 
@@ -566,7 +593,7 @@ export function MapWorkspace({
 
   // Draw or clear GPS accuracy circle imperatively via ref
   useEffect(() => {
-    if (!map || !userLocation || typeof google === 'undefined') {
+    if (!map || !userLocation || !window.kakao?.maps) {
       if (accuracyCircleRef.current) {
         accuracyCircleRef.current.setMap(null);
         accuracyCircleRef.current = null;
@@ -574,27 +601,25 @@ export function MapWorkspace({
       return;
     }
 
+    const kakaoMaps = window.kakao.maps;
     const radius = Math.min(Math.max(userLocation.accuracy, 20), 2000);
+    const center = new kakaoMaps.LatLng(userLocation.lat, userLocation.lng);
+
     if (!accuracyCircleRef.current) {
-      accuracyCircleRef.current = new google.maps.Circle({
+      accuracyCircleRef.current = new kakaoMaps.Circle({
         map,
-        center: {lat: userLocation.lat, lng: userLocation.lng},
+        center,
         radius,
         strokeColor: '#2563EB',
         strokeOpacity: 0.35,
         strokeWeight: 1,
         fillColor: '#3B82F6',
         fillOpacity: 0.12,
-        clickable: false,
         zIndex: 10,
       });
     } else {
       accuracyCircleRef.current.setMap(map);
-      accuracyCircleRef.current.setCenter({
-        lat: userLocation.lat,
-        lng: userLocation.lng,
-      });
-      accuracyCircleRef.current.setRadius(radius);
+      accuracyCircleRef.current.setOptions({center, radius});
     }
   }, [map, userLocation]);
 
@@ -609,17 +634,104 @@ export function MapWorkspace({
     };
   }, [stopLocationWatch]);
 
-  // Trigger Google Maps resize when mobile split height changes
+  // Trigger Kakao Map relayout when mobile split height changes
   useEffect(() => {
-    if (!map || typeof google === 'undefined') return;
+    if (!map) return;
     const timer = window.setTimeout(() => {
-      google.maps.event.trigger(map, 'resize');
+      map.relayout();
     }, 80);
     return () => window.clearTimeout(timer);
   }, [map, mobileMapSize]);
 
+  const filteredPresaleComplexes = useMemo<ApartmentComplex[]>(() => {
+    const q = presaleSearchText.trim().toLowerCase();
+    return NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
+      if (presaleSidoCode !== 'ALL' && c.sidoCode !== presaleSidoCode) {
+        return false;
+      }
+      if (
+        presaleStageFilter !== 'ALL' &&
+        c.presaleStage !== presaleStageFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const haystack = [
+          c.name,
+          c.address,
+          c.dongName ?? '',
+          c.developer ?? '',
+          c.presaleStage ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      }
+      return true;
+    });
+  }, [presaleSidoCode, presaleStageFilter, presaleSearchText]);
+
+  const activeComplexes = useMemo<ApartmentComplex[]>(() => {
+    if (dealMode === 'presale') {
+      return filteredPresaleComplexes;
+    }
+
+    if (dealMode === 'jeonse') {
+      return complexes;
+    }
+
+    // In 'both' or 'buy' mode, also overlay matching regional presale complexes on the map
+    const regionalPresales = NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
+      if (regionSelection.sigungu) {
+        return c.districtId === selectedDistrictId;
+      }
+      return c.sidoCode === regionSelection.sido.code;
+    });
+
+    if (regionalPresales.length === 0) return complexes;
+    const seenIds = new Set(complexes.map((c) => c.id));
+    const uniquePresales = regionalPresales.filter((c) => !seenIds.has(c.id));
+    return [...uniquePresales, ...complexes];
+  }, [
+    dealMode,
+    filteredPresaleComplexes,
+    complexes,
+    regionSelection,
+    selectedDistrictId,
+  ]);
+
+  // Fit map bounds when entering/updating presale mode or returning from presale mode
+  useEffect(() => {
+    const prevMode = prevDealModeRef.current;
+    prevDealModeRef.current = dealMode;
+
+    if (!map || !window.kakao?.maps) return;
+    const kakaoMaps = window.kakao.maps;
+
+    if (dealMode === 'presale') {
+      if (filteredPresaleComplexes.length === 0) return;
+      if (filteredPresaleComplexes.length === 1) {
+        const only = filteredPresaleComplexes[0];
+        map.panTo(new kakaoMaps.LatLng(only.lat, only.lng));
+        map.setLevel(5);
+      } else {
+        const bounds = new kakaoMaps.LatLngBounds();
+        filteredPresaleComplexes.forEach((c) =>
+          bounds.extend(new kakaoMaps.LatLng(c.lat, c.lng))
+        );
+        map.setBounds(bounds, 52, 52, 52, 52);
+      }
+    } else if (prevMode === 'presale' && complexes.length > 0) {
+      const bounds = new kakaoMaps.LatLngBounds();
+      complexes.forEach((c) =>
+        bounds.extend(new kakaoMaps.LatLng(c.lat, c.lng))
+      );
+      map.setBounds(bounds, 56, 56, 56, 56);
+    }
+  }, [map, dealMode, filteredPresaleComplexes, complexes]);
+
   const evaluatedComplexes = useMemo(() => {
-    return complexes.map((complex) => {
+    return activeComplexes.map((complex) => {
       const override = overrides[complex.id];
       const afford = evaluateComplexAffordability(
         complex,
@@ -644,7 +756,7 @@ export function MapWorkspace({
           : null;
 
       const budgetOk =
-        dealMode === 'buy'
+        dealMode === 'buy' || dealMode === 'presale'
           ? afford.buyFitsBudget
           : dealMode === 'jeonse'
           ? afford.jeonseFitsBudget
@@ -669,7 +781,7 @@ export function MapWorkspace({
         matchesAll,
       };
     });
-  }, [complexes, overrides, profile, budget, commute, dealMode]);
+  }, [activeComplexes, overrides, profile, budget, commute, dealMode]);
 
   const visibleComplexes = useMemo(() => {
     if (commute.onlyWithinBudgetAndCommute) {
@@ -760,60 +872,61 @@ export function MapWorkspace({
     [dongZones, activeDongName]
   );
 
-  // Track mouse movement on Google Map to enlarge & colorize nearest/hovered Dong zone
+  // Track mouse movement on Kakao Map to enlarge & colorize nearest/hovered Dong zone
   useEffect(() => {
-    if (!map || !showDongZones || typeof google === 'undefined') {
+    if (!map || !showDongZones || !window.kakao?.maps) {
       setHoveredDongName(null);
       return;
     }
 
+    const kakaoMaps = window.kakao.maps;
     let rafId: number | null = null;
     let pendingPoint: {lat: number; lng: number} | null = null;
 
-    const moveListener = map.addListener(
-      'mousemove',
-      (e: google.maps.MapMouseEvent) => {
-        if (!e.latLng) return;
-        pendingPoint = {lat: e.latLng.lat(), lng: e.latLng.lng()};
-        if (rafId !== null) return;
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null;
-          if (!pendingPoint) return;
-          const zones = dongZonesRef.current;
-          if (zones.length === 0) {
-            setHoveredDongName(null);
-            return;
-          }
+    const handleMove = (e?: KakaoMouseEvent) => {
+      if (!e?.latLng) return;
+      pendingPoint = {lat: e.latLng.getLat(), lng: e.latLng.getLng()};
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (!pendingPoint) return;
+        const zones = dongZonesRef.current;
+        if (zones.length === 0) {
+          setHoveredDongName(null);
+          return;
+        }
 
-          let nearest: DongZone | null = null;
-          let minDist = Infinity;
-          for (const z of zones) {
-            const d = haversineMeters(pendingPoint, z.center);
-            if (d < minDist) {
-              minDist = d;
-              nearest = z;
-            }
+        let nearest: DongZone | null = null;
+        let minDist = Infinity;
+        for (const z of zones) {
+          const d = haversineMeters(pendingPoint, z.center);
+          if (d < minDist) {
+            minDist = d;
+            nearest = z;
           }
+        }
 
-          if (nearest && minDist <= Math.max(nearest.baseRadius * 1.6, 1600)) {
-            setHoveredDongName((prev) =>
-              prev === nearest!.dongName ? prev : nearest!.dongName
-            );
-          } else {
-            setHoveredDongName((prev) => (prev === null ? prev : null));
-          }
-        });
-      }
-    );
+        if (nearest && minDist <= Math.max(nearest.baseRadius * 1.6, 1600)) {
+          setHoveredDongName((prev) =>
+            prev === nearest!.dongName ? prev : nearest!.dongName
+          );
+        } else {
+          setHoveredDongName((prev) => (prev === null ? prev : null));
+        }
+      });
+    };
 
-    const outListener = map.addListener('mouseout', () => {
+    const handleOut = () => {
       setHoveredDongName(null);
-    });
+    };
+
+    kakaoMaps.event.addListener(map, 'mousemove', handleMove);
+    kakaoMaps.event.addListener(map, 'mouseout', handleOut);
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      google.maps.event.removeListener(moveListener);
-      google.maps.event.removeListener(outListener);
+      kakaoMaps.event.removeListener(map, 'mousemove', handleMove);
+      kakaoMaps.event.removeListener(map, 'mouseout', handleOut);
     };
   }, [map, showDongZones]);
 
@@ -821,12 +934,13 @@ export function MapWorkspace({
   useEffect(() => {
     const existing = dongCirclesRef.current;
 
-    if (!map || !showDongZones || typeof google === 'undefined') {
+    if (!map || !showDongZones || !window.kakao?.maps) {
       Object.values(existing).forEach((c) => c.setMap(null));
       dongCirclesRef.current = {};
       return;
     }
 
+    const kakaoMaps = window.kakao.maps;
     const nextKeys = new Set(dongZones.map((z) => z.dongName));
     for (const [key, circle] of Object.entries(existing)) {
       if (!nextKeys.has(key)) {
@@ -840,27 +954,27 @@ export function MapWorkspace({
       const targetRadius = isHovered
         ? Math.round(zone.baseRadius * 1.3)
         : zone.baseRadius;
+      const center = new kakaoMaps.LatLng(zone.center.lat, zone.center.lng);
 
       let circle = existing[zone.dongName];
       if (!circle) {
-        circle = new google.maps.Circle({
+        circle = new kakaoMaps.Circle({
           map,
-          center: zone.center,
+          center,
           radius: targetRadius,
           strokeColor: zone.palette.stroke,
           strokeOpacity: isHovered ? 0.95 : 0.4,
           strokeWeight: isHovered ? 3 : 1.5,
           fillColor: zone.palette.fill,
           fillOpacity: isHovered ? 0.3 : 0.08,
-          clickable: false,
           zIndex: isHovered ? 9 : 4,
         });
         existing[zone.dongName] = circle;
       } else {
         circle.setMap(map);
-        circle.setCenter(zone.center);
-        circle.setRadius(targetRadius);
         circle.setOptions({
+          center,
+          radius: targetRadius,
           strokeColor: zone.palette.stroke,
           strokeOpacity: isHovered ? 0.95 : 0.4,
           strokeWeight: isHovered ? 3 : 1.5,
@@ -891,8 +1005,12 @@ export function MapWorkspace({
   );
 
   const selectedComplex = useMemo(
-    () => complexes.find((c) => c.id === selectedComplexId) ?? null,
-    [complexes, selectedComplexId]
+    () =>
+      activeComplexes.find((c) => c.id === selectedComplexId) ??
+      NATIONWIDE_PRESALE_COMPLEXES.find((c) => c.id === selectedComplexId) ??
+      complexes.find((c) => c.id === selectedComplexId) ??
+      null,
+    [activeComplexes, complexes, selectedComplexId]
   );
 
   const handleSelectComplex = useCallback(
@@ -901,16 +1019,24 @@ export function MapWorkspace({
       setActiveRouteTarget(null);
       setRouteState({status: 'idle', measurement: null});
       setFocusedTransitStationId(null);
-      if (map) {
-        map.panTo({lat: complex.lat, lng: complex.lng});
+      if (map && window.kakao?.maps) {
+        map.panTo(new window.kakao.maps.LatLng(complex.lat, complex.lng));
+        if (dealMode === 'presale' && map.getLevel() > 6) {
+          map.setLevel(5);
+        }
       }
     },
-    [map, onSelectComplexId]
+    [map, onSelectComplexId, dealMode]
   );
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = searchInput.trim();
+    if (dealMode === 'presale') {
+      setPresaleSearchText(trimmed);
+      onChangeSidebarTab('list');
+      return;
+    }
     if (!trimmed) {
       setActiveSearchQuery(null);
       return;
@@ -931,6 +1057,11 @@ export function MapWorkspace({
   };
 
   const handleSidoChange = (sidoCode: string) => {
+    if (dealMode === 'presale') {
+      setPresaleSidoCode(sidoCode);
+      onSelectComplexId(null);
+      return;
+    }
     const nextSido = KOREA_REGIONS.find((r) => r.code === sidoCode);
     if (!nextSido) return;
     handleDistrictChange(
@@ -952,89 +1083,149 @@ export function MapWorkspace({
       ? {lat: commute.workplace2.lat, lng: commute.workplace2.lng}
       : null;
 
+  const effectiveLtvPct = getEffectiveLtvPct(profile);
+
   return (
     <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Workspace Toolbar Strip */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 lg:px-6 py-2 lg:py-2.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20 transition-colors">
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 lg:gap-3 w-full xl:w-auto min-w-0">
-          {/* Deal Mode Segmented Control */}
-          <div
-            role="group"
-            aria-label="거래 유형 선택"
-            className="flex items-center gap-0.5 sm:gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0"
-          >
-            {(
-              [
-                {id: 'both', label: '매매+전세'},
-                {id: 'buy', label: '매매만'},
-                {id: 'jeonse', label: '전세만'},
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onChangeDealMode(m.id)}
-                className={`px-2.5 md:px-2 lg:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  dealMode === m.id
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+        <div className="flex flex-col md:flex-row md:items-center gap-1.5 lg:gap-3 w-full xl:w-auto min-w-0">
+          {/* Row 1 on Mobile (Deal Mode + Sido/Sigungu), inline on Tablet/Desktop */}
+          <div className="flex items-center gap-1.5 lg:gap-3 min-w-0 md:shrink-0">
+            {/* Deal Mode Segmented Control */}
+            <div
+              role="group"
+              aria-label="거래 유형 선택"
+              className="flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0"
+            >
+              {(
+                [
+                  {id: 'presale', label: '분양'},
+                  {id: 'both', label: '매매+전세'},
+                  {id: 'buy', label: '매매만'},
+                  {id: 'jeonse', label: '전세만'},
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    if (m.id === 'presale') {
+                      setPresaleSidoCode('ALL');
+                      setPresaleStageFilter('ALL');
+                      setPresaleSearchText('');
+                      setSearchInput('');
+                    }
+                    onChangeDealMode(m.id);
+                  }}
+                  className={`px-1.5 sm:px-2.5 md:px-2 lg:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    dealMode === m.id
+                      ? m.id === 'presale'
+                        ? 'bg-violet-600 text-white shadow-sm'
+                        : 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : m.id === 'presale'
+                      ? 'text-violet-700 dark:text-violet-300 hover:bg-violet-100/70 dark:hover:bg-violet-950/60'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Nationwide Sido -> Sigungu (or Presale Stage) Cascading Selector */}
+            <div className="flex-1 min-w-0 grid grid-cols-2 gap-1 sm:gap-1.5 md:flex md:flex-none md:items-center">
+              <select
+                aria-label="시·도 선택"
+                value={
+                  dealMode === 'presale'
+                    ? presaleSidoCode
+                    : regionSelection.sido.code
+                }
+                onChange={(e) => handleSidoChange(e.target.value)}
+                className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[106px] lg:max-w-none"
               >
-                {m.label}
-              </button>
-            ))}
+                {dealMode === 'presale' && (
+                  <option value="ALL">전국 전체</option>
+                )}
+                {KOREA_REGIONS.map((sido) => (
+                  <option key={sido.code} value={sido.code}>
+                    {sido.name}
+                  </option>
+                ))}
+              </select>
+
+              {dealMode === 'presale' ? (
+                <select
+                  aria-label="분양 단계 선택"
+                  value={presaleStageFilter}
+                  onChange={(e) =>
+                    setPresaleStageFilter(
+                      e.target.value as
+                        | 'ALL'
+                        | '청약접수중'
+                        | '선착순분양'
+                        | '분양예정'
+                    )
+                  }
+                  className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-violet-800 dark:text-violet-200 bg-violet-50/70 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 rounded-lg focus:outline-none focus:border-violet-600 dark:focus:border-violet-400 cursor-pointer md:max-w-[116px] lg:max-w-[140px]"
+                >
+                  <option value="ALL">분양 전체</option>
+                  <option value="청약접수중">청약접수중</option>
+                  <option value="선착순분양">선착순분양</option>
+                  <option value="분양예정">분양예정</option>
+                </select>
+              ) : (
+                <select
+                  aria-label="시·군·구 선택"
+                  value={
+                    regionSelection.sigungu
+                      ? regionSelection.sigungu.code
+                      : 'ALL'
+                  }
+                  onChange={(e) => handleSigunguChange(e.target.value)}
+                  className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[116px] lg:max-w-[170px]"
+                >
+                  <option value="ALL">
+                    {regionSelection.sido.shortName} 전체 (주요 단지)
+                  </option>
+                  {regionSelection.sido.sigungu.map((sg) => (
+                    <option key={sg.code} value={sg.code}>
+                      {sg.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
 
-          {/* Nationwide Sido -> Sigungu Cascading Selector */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <select
-              aria-label="시·도 선택"
-              value={regionSelection.sido.code}
-              onChange={(e) => handleSidoChange(e.target.value)}
-              className="px-2 lg:px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[116px] lg:max-w-none"
-            >
-              {KOREA_REGIONS.map((sido) => (
-                <option key={sido.code} value={sido.code}>
-                  {sido.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="시·군·구 선택"
-              value={regionSelection.sigungu ? regionSelection.sigungu.code : 'ALL'}
-              onChange={(e) => handleSigunguChange(e.target.value)}
-              className="px-2 lg:px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer max-w-[138px] md:max-w-[128px] lg:max-w-[170px]"
-            >
-              <option value="ALL">
-                {regionSelection.sido.shortName} 전체 (주요 단지)
-              </option>
-              {regionSelection.sido.sigungu.map((sg) => (
-                <option key={sg.code} value={sg.code}>
-                  {sg.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Direct Search Input */}
+          {/* Row 2 on Mobile (Full-width Search), inline on Tablet/Desktop */}
           <form
             onSubmit={handleSearchSubmit}
-            className="flex items-center gap-1.5 flex-1 md:min-w-[170px] xl:flex-none"
+            className="flex items-center gap-1.5 w-full md:w-auto md:flex-1 md:min-w-[140px] xl:flex-none"
           >
             <div className="relative flex-1 xl:flex-none">
               <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="지역 또는 단지명 검색"
-                className="w-full xl:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  if (dealMode === 'presale' && e.target.value.trim() === '') {
+                    setPresaleSearchText('');
+                  }
+                }}
+                placeholder={
+                  dealMode === 'presale'
+                    ? '분양 단지·지역·건설사 검색'
+                    : '지역 또는 단지명 검색'
+                }
+                className="w-full xl:w-52 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <button
               type="submit"
-              className="px-2.5 lg:px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               검색
             </button>
@@ -1069,7 +1260,9 @@ export function MapWorkspace({
           </span>
           <span aria-hidden="true">·</span>
           <span className="text-slate-500 dark:text-slate-400">
-            {molitStatus === 'loading'
+            {dealMode === 'presale'
+              ? `전국 분양 ${visibleComplexes.length}곳 표시 중`
+              : molitStatus === 'loading'
               ? '국토부 실거래가 조회 중...'
               : molitStatus === 'connected'
               ? `국토부 실거래 매칭 ${molitMatchedCount}/${complexes.length}`
@@ -1086,7 +1279,7 @@ export function MapWorkspace({
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
         {/* Left Sidebar (Filters + List) */}
         <aside
-          className={`w-full lg:w-[390px] bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 flex-col lg:h-full z-10 transition-colors ${
+          className={`w-full lg:w-[390px] bg-white dark:bg-slate-900 border-b-2 lg:border-b-0 lg:border-r-2 border-slate-300 dark:border-slate-700 lg:shadow-[4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:lg:shadow-[4px_0_18px_-4px_rgba(0,0,0,0.55)] flex-col lg:h-full z-20 transition-colors ${
             mobileMapSize === 'large'
               ? 'hidden lg:flex'
               : mobileMapSize === 'small'
@@ -1366,7 +1559,7 @@ export function MapWorkspace({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-2.5">
                     <label className="block space-y-1">
                       <span className="text-[11px] text-slate-600 dark:text-slate-400">
                         기존 대출 월 상환(만)
@@ -1388,22 +1581,88 @@ export function MapWorkspace({
                         className="w-full px-2.5 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                       />
                     </label>
-                    <label className="flex items-center gap-2 pt-4 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={profile.isFirstTimeBuyer}
-                        onChange={(e) =>
-                          onChangeProfile({
-                            ...profile,
-                            isFirstTimeBuyer: e.target.checked,
-                          })
-                        }
-                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
-                      />
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                        생애최초 (LTV 80%)
-                      </span>
-                    </label>
+
+                    {/* First-time Buyer Checkbox + Interactive LTV % Input with Up/Down Arrows */}
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={profile.isFirstTimeBuyer}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            onChangeProfile({
+                              ...profile,
+                              isFirstTimeBuyer: checked,
+                              ltvLimitPct: checked ? 80 : 70,
+                            });
+                          }}
+                          className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
+                        />
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          생애최초
+                        </span>
+                      </label>
+
+                      <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 shrink-0">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          LTV
+                        </span>
+                        <input
+                          type="number"
+                          aria-label="LTV 기준 비율(%)"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={effectiveLtvPct}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            const clamped = Number.isFinite(raw)
+                              ? Math.min(100, Math.max(0, Math.round(raw)))
+                              : 0;
+                            onChangeProfile({
+                              ...profile,
+                              ltvLimitPct: clamped,
+                            });
+                          }}
+                          className="w-9 text-right text-xs font-mono-num font-bold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          %
+                        </span>
+                        <div className="flex flex-col border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5">
+                          <button
+                            type="button"
+                            aria-label="LTV 비율 올리기"
+                            onClick={() =>
+                              onChangeProfile({
+                                ...profile,
+                                ltvLimitPct: Math.min(
+                                  100,
+                                  effectiveLtvPct + 1
+                                ),
+                              })
+                            }
+                            className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                          >
+                            <ChevronUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="LTV 비율 내리기"
+                            onClick={() =>
+                              onChangeProfile({
+                                ...profile,
+                                ltvLimitPct: Math.max(0, effectiveLtvPct - 1),
+                              })
+                            }
+                            className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                          >
+                            <ChevronDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Bank Rate Preset Selector */}
@@ -1411,7 +1670,7 @@ export function MapWorkspace({
                     <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                       은행별 참고 금리 (주담대 · 전세)
                     </span>
-                    <p className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 rounded px-2 py-1 leading-snug">
+                    <p className="text-[clamp(8.5px,2.4vw,10px)] tracking-[-0.03em] whitespace-nowrap text-center text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 rounded px-1.5 py-1 leading-snug">
                       {BANK_RATE_DISCLAIMER}
                     </p>
                     <select
@@ -1454,8 +1713,8 @@ export function MapWorkspace({
                   </label>
 
                   {/* Calculated Budget Box */}
-                  <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg">
-                    <div>
+                  <div className="grid grid-cols-2 divide-x divide-slate-200 dark:divide-slate-700 p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg text-center">
+                    <div className="pr-2">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         매매 가능 상한
                       </div>
@@ -1470,7 +1729,7 @@ export function MapWorkspace({
                         {profile.mortgageRate.toFixed(2)}%)
                       </div>
                     </div>
-                    <div>
+                    <div className="pl-2">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         전세 가능 상한
                       </div>
@@ -1676,53 +1935,80 @@ export function MapWorkspace({
                                 {complex.name}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                {complex.areaPyeong}평 · {complex.builtYear}년 ·{' '}
-                                {complex.households.toLocaleString('ko-KR')}세대
+                                {complex.areaPyeong}평 ·{' '}
+                                {complex.isPresale
+                                  ? `${complex.builtYear}년 입주예정`
+                                  : `${complex.builtYear}년`}{' '}
+                                · {complex.households.toLocaleString('ko-KR')}세대
                               </div>
                             </div>
 
-                            {/* Safety label with icon + text (no hue-only) */}
-                            <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 ${
-                                risk.level === 'safe'
-                                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60'
-                                  : risk.level === 'caution'
-                                  ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60'
-                                  : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60'
-                              }`}
-                            >
-                              {risk.level === 'safe' ? (
-                                <CheckCircle2 className="w-3 h-3" />
-                              ) : risk.level === 'caution' ? (
-                                <AlertTriangle className="w-3 h-3" />
-                              ) : (
-                                <ShieldAlert className="w-3 h-3" />
-                              )}
-                              {risk.levelLabel}
-                            </span>
+                            {/* Status badge (Soft pastel: Presale violet / Safe emerald / Caution amber / Danger rose) */}
+                            {complex.isPresale ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700">
+                                {complex.presaleStage ?? '분양중'}
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${
+                                  risk.level === 'safe'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                                    : risk.level === 'caution'
+                                    ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                                    : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
+                                }`}
+                              >
+                                {risk.level === 'safe' ? (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                ) : risk.level === 'caution' ? (
+                                  <AlertTriangle className="w-3 h-3" />
+                                ) : (
+                                  <ShieldAlert className="w-3 h-3" />
+                                )}
+                                {risk.levelLabel}
+                              </span>
+                            )}
                           </div>
 
                           <div className="mt-2.5 flex items-baseline justify-between gap-2 tabular-nums">
                             <div className="text-xs text-slate-600 dark:text-slate-400 space-x-2">
-                              {dealMode !== 'jeonse' && (
-                                <span>
-                                  매{' '}
-                                  <strong className="text-slate-900 dark:text-slate-100">
-                                    {formatEok(afford.effectiveSaleMan, true)}
-                                  </strong>
-                                </span>
+                              {complex.isPresale ? (
+                                <>
+                                  <span>
+                                    분양{' '}
+                                    <strong className="text-violet-700 dark:text-violet-300">
+                                      {formatEok(afford.effectiveSaleMan, true)}
+                                    </strong>
+                                  </span>
+                                  {complex.developer && (
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      · {complex.developer}
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {dealMode !== 'jeonse' && (
+                                    <span>
+                                      매{' '}
+                                      <strong className="text-slate-900 dark:text-slate-100">
+                                        {formatEok(afford.effectiveSaleMan, true)}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  {dealMode !== 'buy' && (
+                                    <span>
+                                      전{' '}
+                                      <strong className="text-slate-900 dark:text-slate-100">
+                                        {formatEok(afford.effectiveJeonseMan, true)}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    ({risk.jeonseRatioPct}%)
+                                  </span>
+                                </>
                               )}
-                              {dealMode !== 'buy' && (
-                                <span>
-                                  전{' '}
-                                  <strong className="text-slate-900 dark:text-slate-100">
-                                    {formatEok(afford.effectiveJeonseMan, true)}
-                                  </strong>
-                                </span>
-                              )}
-                              <span className="text-slate-500 dark:text-slate-400">
-                                ({risk.jeonseRatioPct}%)
-                              </span>
                             </div>
 
                             <span
@@ -1839,7 +2125,7 @@ export function MapWorkspace({
           </div>
         </div>
 
-        {/* Center Google Map Canvas */}
+        {/* Center Kakao Map Canvas */}
         <main
           className={`relative bg-slate-100 dark:bg-slate-950 lg:flex-1 lg:h-full lg:min-h-0 ${
             mobileMapSize === 'small'
@@ -1849,38 +2135,41 @@ export function MapWorkspace({
               : 'flex-1 min-h-[180px]'
           }`}
         >
-          <GoogleMap
-            mapId="DEMO_MAP_ID"
-            colorScheme={isDarkMode ? 'DARK' : 'LIGHT'}
+          <KakaoMapCanvas
             defaultCenter={DEFAULT_SEOUL_CENTER}
-            defaultZoom={12}
-            gestureHandling="greedy"
-            disableDefaultUI={false}
-            mapTypeControl={false}
-            streetViewControl={false}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            style={{width: '100%', height: '100%'}}
+            defaultLevel={6}
+            mapType={kakaoMapType}
+            isDarkMode={isDarkMode}
+            onMapReady={setMap}
           >
             {/* Dong Neighborhood Badges (enlarge & colorize on mouse move) */}
             {showDongZones &&
               dongZones.map((zone) => {
                 const isHovered = activeDongName === zone.dongName;
                 return (
-                  <AdvancedMarker
+                  <KakaoCustomOverlay
                     key={`dong-zone-${zone.dongName}`}
                     position={zone.center}
-                    title={`${zone.dongName} (${zone.count}단지)`}
                     zIndex={isHovered ? 36 : 14}
-                    onClick={() => {
-                      if (map) {
-                        map.panTo(zone.center);
-                        if ((map.getZoom() ?? 0) < 14) {
-                          map.setZoom(14);
-                        }
-                      }
-                    }}
                   >
                     <div
+                      role="button"
+                      tabIndex={0}
+                      title={`${zone.dongName} (${zone.count}단지)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (map && window.kakao?.maps) {
+                          map.panTo(
+                            new window.kakao.maps.LatLng(
+                              zone.center.lat,
+                              zone.center.lng
+                            )
+                          );
+                          if (map.getLevel() > 4) {
+                            map.setLevel(4);
+                          }
+                        }
+                      }}
                       onMouseEnter={() => setHoveredDongName(zone.dongName)}
                       onMouseLeave={() =>
                         setHoveredDongName((prev) =>
@@ -1911,120 +2200,175 @@ export function MapWorkspace({
                           : `${zone.count}단지`}
                       </span>
                     </div>
-                  </AdvancedMarker>
+                  </KakaoCustomOverlay>
                 );
               })}
 
-            {/* Apartment Complex AdvancedMarkers */}
+            {/* Apartment Complex KakaoCustomOverlays (Color-coded pastel cards by Presale / Safe / Caution / Danger) */}
             {visibleComplexes.map(
               ({complex, afford, risk, matchesAll}) => {
                 const isSelected = complex.id === selectedComplexId;
                 const isHovered = complex.id === hoveredComplexId;
+                const isPresale = Boolean(complex.isPresale);
+
+                const primaryLabel = isPresale
+                  ? '분양 '
+                  : dealMode === 'jeonse'
+                  ? '전 '
+                  : '매 ';
                 const primaryPrice =
-                  dealMode === 'jeonse'
+                  !isPresale && dealMode === 'jeonse'
                     ? formatEok(afford.effectiveJeonseMan, true)
                     : formatEok(afford.effectiveSaleMan, true);
-                const secondaryText =
-                  dealMode === 'both'
-                    ? `전 ${formatEok(afford.effectiveJeonseMan, true)}`
-                    : `전세가율 ${risk.jeonseRatioPct}%`;
+                const statusBadgeLabel = isPresale
+                  ? complex.presaleStage ?? '분양중'
+                  : risk.levelLabel;
+                const secondaryText = isPresale
+                  ? complex.dongName || complex.name
+                  : dealMode === 'both'
+                  ? `전 ${formatEok(afford.effectiveJeonseMan, true)}`
+                  : `전세가율 ${risk.jeonseRatioPct}%`;
+
+                // Opaque soft pastel card colors with razor-sharp text contrast
+                const cardColorClass = isPresale
+                  ? isSelected
+                    ? 'bg-violet-200 dark:bg-violet-900 text-slate-950 dark:text-white border-violet-500 dark:border-violet-400 ring-2 ring-violet-300 dark:ring-violet-500/70 shadow-lg'
+                    : isHovered
+                    ? 'bg-violet-200 dark:bg-violet-900 text-slate-950 dark:text-white border-violet-500 dark:border-violet-400 shadow-md'
+                    : matchesAll
+                    ? 'bg-violet-100 dark:bg-violet-950 text-slate-950 dark:text-white border-violet-400 dark:border-violet-500 hover:bg-violet-200 dark:hover:bg-violet-900'
+                    : 'bg-violet-50 dark:bg-violet-950 text-slate-900 dark:text-violet-100 border-violet-300 dark:border-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900'
+                  : risk.level === 'safe'
+                  ? isSelected
+                    ? 'bg-emerald-200 dark:bg-emerald-900 text-slate-950 dark:text-white border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-300 dark:ring-emerald-500/70 shadow-lg'
+                    : isHovered
+                    ? 'bg-emerald-200 dark:bg-emerald-900 text-slate-950 dark:text-white border-emerald-500 dark:border-emerald-400 shadow-md'
+                    : matchesAll
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-slate-950 dark:text-white border-emerald-400 dark:border-emerald-500 hover:bg-emerald-200 dark:hover:bg-emerald-900'
+                    : 'bg-emerald-50 dark:bg-emerald-950 text-slate-900 dark:text-emerald-100 border-emerald-300 dark:border-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-900'
+                  : risk.level === 'caution'
+                  ? isSelected
+                    ? 'bg-amber-200 dark:bg-amber-900 text-slate-950 dark:text-white border-amber-500 dark:border-amber-400 ring-2 ring-amber-300 dark:ring-amber-500/70 shadow-lg'
+                    : isHovered
+                    ? 'bg-amber-200 dark:bg-amber-900 text-slate-950 dark:text-white border-amber-500 dark:border-amber-400 shadow-md'
+                    : matchesAll
+                    ? 'bg-amber-100 dark:bg-amber-950 text-slate-950 dark:text-white border-amber-400 dark:border-amber-500 hover:bg-amber-200 dark:hover:bg-amber-900'
+                    : 'bg-amber-50 dark:bg-amber-950 text-slate-900 dark:text-amber-100 border-amber-300 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900'
+                  : isSelected
+                  ? 'bg-rose-200 dark:bg-rose-900 text-slate-950 dark:text-white border-rose-500 dark:border-rose-400 ring-2 ring-rose-300 dark:ring-rose-500/70 shadow-lg'
+                  : isHovered
+                  ? 'bg-rose-200 dark:bg-rose-900 text-slate-950 dark:text-white border-rose-500 dark:border-rose-400 shadow-md'
+                  : matchesAll
+                  ? 'bg-rose-100 dark:bg-rose-950 text-slate-950 dark:text-white border-rose-400 dark:border-rose-500 hover:bg-rose-200 dark:hover:bg-rose-900'
+                  : 'bg-rose-50 dark:bg-rose-950 text-slate-900 dark:text-rose-100 border-rose-300 dark:border-rose-600 hover:bg-rose-100 dark:hover:bg-rose-900';
+
+                const pillClass = isPresale
+                  ? 'bg-violet-200 dark:bg-violet-800 text-violet-950 dark:text-white'
+                  : risk.level === 'safe'
+                  ? 'bg-emerald-200 dark:bg-emerald-800 text-emerald-950 dark:text-white'
+                  : risk.level === 'caution'
+                  ? 'bg-amber-200 dark:bg-amber-800 text-amber-950 dark:text-white'
+                  : 'bg-rose-200 dark:bg-rose-800 text-rose-950 dark:text-white';
+
+                const secondaryClass = 'text-slate-800 dark:text-slate-200';
 
                 return (
-                  <AdvancedMarker
+                  <KakaoCustomOverlay
                     key={complex.id}
                     position={{lat: complex.lat, lng: complex.lng}}
-                    title={complex.name}
                     zIndex={
-                      isSelected ? 50 : isHovered ? 45 : matchesAll ? 20 : 5
+                      isSelected
+                        ? 55
+                        : isHovered
+                        ? 48
+                        : isPresale
+                        ? 28
+                        : matchesAll
+                        ? 20
+                        : 8
                     }
-                    onClick={() => handleSelectComplex(complex)}
                   >
                     <div
+                      role="button"
+                      tabIndex={0}
+                      title={complex.name}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectComplex(complex);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectComplex(complex);
+                        }
+                      }}
                       onMouseEnter={() => setHoveredComplexId(complex.id)}
                       onMouseLeave={() =>
                         setHoveredComplexId((prev) =>
                           prev === complex.id ? null : prev
                         )
                       }
-                      className={`px-2.5 py-1.5 rounded-lg border shadow-sm transition-all duration-150 cursor-pointer select-none ${
-                        isSelected
-                          ? 'bg-blue-600 text-white border-blue-700 scale-110 shadow-md'
-                          : isHovered
-                          ? 'bg-blue-50 dark:bg-blue-950 text-blue-950 dark:text-blue-100 border-blue-600 dark:border-blue-400 scale-110 shadow-md'
-                          : matchesAll
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:border-blue-500'
-                          : 'bg-white/85 dark:bg-slate-900/85 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 opacity-75'
-                      }`}
+                      className={`px-2.5 py-1.5 rounded-lg border shadow-md transition-colors duration-150 cursor-pointer select-none antialiased ${cardColorClass}`}
                     >
-                      <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap tabular-nums">
+                      <div className="flex items-center justify-between gap-1.5 text-[12px] font-extrabold tracking-tight leading-tight whitespace-nowrap tabular-nums">
                         <span>
-                          {dealMode === 'jeonse' ? '전 ' : '매 '}
+                          {primaryLabel}
                           {primaryPrice}
                         </span>
                         <span
-                          className={`text-[10px] font-semibold ${
-                            isSelected
-                              ? 'text-blue-100'
-                              : risk.level === 'safe'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : risk.level === 'caution'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-red-600 dark:text-red-400'
-                          }`}
+                          className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded leading-none ${pillClass}`}
                         >
-                          {risk.levelLabel}
+                          {statusBadgeLabel}
                         </span>
                       </div>
                       <div
-                        className={`text-[10px] leading-tight mt-0.5 whitespace-nowrap tabular-nums ${
-                          isSelected
-                            ? 'text-blue-100'
-                            : isHovered
-                            ? 'text-blue-700 dark:text-blue-300'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
+                        className={`text-[11px] font-semibold leading-tight mt-0.5 whitespace-nowrap tabular-nums max-w-[136px] truncate ${secondaryClass}`}
                       >
                         {secondaryText}
                       </div>
                     </div>
-                  </AdvancedMarker>
+                  </KakaoCustomOverlay>
                 );
               }
             )}
 
             {/* Workplace 1 Marker */}
             {commute.workplace1 && (
-              <AdvancedMarker
+              <KakaoCustomOverlay
                 position={{
                   lat: commute.workplace1.lat,
                   lng: commute.workplace1.lng,
                 }}
-                title={`직장 1: ${commute.workplace1.label}`}
                 zIndex={40}
               >
-                <div className="px-2.5 py-1 bg-slate-900 text-white text-xs font-bold rounded-md shadow-md whitespace-nowrap">
+                <div
+                  title={`직장 1: ${commute.workplace1.label}`}
+                  className="px-2.5 py-1 bg-slate-900 text-white text-xs font-bold rounded-md shadow-md whitespace-nowrap"
+                >
                   직장1 · {commute.workplace1.label}
                 </div>
-              </AdvancedMarker>
+              </KakaoCustomOverlay>
             )}
 
             {/* Workplace 2 Marker */}
             {commute.enablePartner && commute.workplace2 && (
-              <AdvancedMarker
+              <KakaoCustomOverlay
                 position={{
                   lat: commute.workplace2.lat,
                   lng: commute.workplace2.lng,
                 }}
-                title={`직장 2: ${commute.workplace2.label}`}
                 zIndex={40}
               >
-                <div className="px-2.5 py-1 bg-indigo-700 text-white text-xs font-bold rounded-md shadow-md whitespace-nowrap">
+                <div
+                  title={`직장 2: ${commute.workplace2.label}`}
+                  className="px-2.5 py-1 bg-indigo-700 text-white text-xs font-bold rounded-md shadow-md whitespace-nowrap"
+                >
                   직장2 · {commute.workplace2.label}
                 </div>
-              </AdvancedMarker>
+              </KakaoCustomOverlay>
             )}
 
-            {/* Live Google Routes Overlay when requested */}
+            {/* Kakao Route Overlay when requested */}
             <RouteOverlay
               origin={routeOrigin}
               destination={routeDestination}
@@ -2047,80 +2391,105 @@ export function MapWorkspace({
               focusedStationId={focusedTransitStationId}
               onSelectStation={(stationId) => {
                 setFocusedTransitStationId(stationId);
-                if (stationId && map && transitSnapshot) {
+                if (stationId && map && transitSnapshot && window.kakao?.maps) {
                   const st = transitSnapshot.stations.find(
                     (s) => s.id === stationId
                   );
                   if (st && selectedComplex) {
-                    const bounds = new google.maps.LatLngBounds();
-                    bounds.extend({
-                      lat: selectedComplex.lat,
-                      lng: selectedComplex.lng,
-                    });
-                    bounds.extend({lat: st.lat, lng: st.lng});
-                    map.fitBounds(bounds, 84);
+                    const kakaoMaps = window.kakao.maps;
+                    const bounds = new kakaoMaps.LatLngBounds();
+                    bounds.extend(
+                      new kakaoMaps.LatLng(
+                        selectedComplex.lat,
+                        selectedComplex.lng
+                      )
+                    );
+                    bounds.extend(new kakaoMaps.LatLng(st.lat, st.lng));
+                    map.setBounds(bounds, 84, 84, 84, 84);
                   }
                 }
               }}
               onSnapshotChange={setTransitSnapshot}
             />
 
-            {/* User Current Location Marker & InfoWindow */}
+            {/* User Current Location Marker & Popup */}
             {userLocation && (
               <>
-                <AdvancedMarker
-                  ref={userMarkerRef}
+                <KakaoCustomOverlay
                   position={{lat: userLocation.lat, lng: userLocation.lng}}
-                  title="내 현재 위치"
                   zIndex={60}
-                  onClick={() => setShowUserLocationInfo((prev) => !prev)}
                 >
-                  <div className="relative flex items-center justify-center w-8 h-8 cursor-pointer">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    title="내 현재 위치"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowUserLocationInfo((prev) => !prev);
+                    }}
+                    className="relative flex items-center justify-center w-8 h-8 cursor-pointer"
+                  >
                     <span className="absolute w-7 h-7 rounded-full bg-blue-500/30 animate-ping" />
                     <span className="relative w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-md" />
                   </div>
-                </AdvancedMarker>
-                {showUserLocationInfo && userMarker && (
-                  <InfoWindow
-                    anchor={userMarker}
-                    maxWidth={220}
-                    onCloseClick={() => setShowUserLocationInfo(false)}
+                </KakaoCustomOverlay>
+                {showUserLocationInfo && (
+                  <KakaoCustomOverlay
+                    position={{lat: userLocation.lat, lng: userLocation.lng}}
+                    xAnchor={0.5}
+                    yAnchor={1.35}
+                    zIndex={65}
                   >
-                    <div className="p-0.5 space-y-1.5 text-slate-900">
-                      <div className="text-xs font-bold">내 현재 위치</div>
-                      <div className="text-[11px] text-slate-600 tabular-nums">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-[210px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-2.5 space-y-1.5 text-slate-900 dark:text-slate-100"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs font-bold">내 현재 위치</div>
+                        <button
+                          type="button"
+                          onClick={() => setShowUserLocationInfo(false)}
+                          aria-label="내 위치 정보 닫기"
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
                         정확도 반경 약 {Math.round(userLocation.accuracy)}m
                       </div>
                       <div className="flex items-center gap-1.5 pt-0.5">
                         <button
                           type="button"
                           onClick={() => {
-                            if (map) {
-                              map.panTo({
-                                lat: userLocation.lat,
-                                lng: userLocation.lng,
-                              });
-                              map.setZoom(15);
+                            if (map && window.kakao?.maps) {
+                              map.panTo(
+                                new window.kakao.maps.LatLng(
+                                  userLocation.lat,
+                                  userLocation.lng
+                                )
+                              );
+                              map.setLevel(3);
                             }
                           }}
-                          className="px-2 py-1 text-[11px] font-semibold bg-blue-50 text-blue-700 rounded hover:bg-blue-100 cursor-pointer"
+                          className="px-2 py-1 text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 rounded hover:bg-blue-100 cursor-pointer"
                         >
                           위치로 이동
                         </button>
                         <button
                           type="button"
                           onClick={handleClearLocation}
-                          className="px-2 py-1 text-[11px] font-medium bg-slate-100 text-slate-700 rounded hover:bg-slate-200 cursor-pointer"
+                          className="px-2 py-1 text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded hover:bg-slate-200 cursor-pointer"
                         >
                           표시 끄기
                         </button>
                       </div>
                     </div>
-                  </InfoWindow>
+                  </KakaoCustomOverlay>
                 )}
               </>
             )}
-          </GoogleMap>
+          </KakaoMapCanvas>
 
           {/* Top-Left Floating Nearby Transit Walking/Cycling Control (when complex selected) */}
           {selectedComplex && (
@@ -2219,9 +2588,34 @@ export function MapWorkspace({
             </div>
           )}
 
-          {/* Top-Right Floating Map Controls (Dong Overlay + Current Location) */}
+          {/* Top-Right Floating Map Controls (Map Type + Dong Overlay + Current Location) */}
           <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
             <div className="flex items-center gap-1.5">
+              <div className="flex items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setKakaoMapType('roadmap')}
+                  className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                    kakaoMapType === 'roadmap'
+                      ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  일반
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKakaoMapType('skyview')}
+                  className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                    kakaoMapType === 'skyview'
+                      ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  스카이뷰
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowDongZones((prev) => !prev)}
@@ -2302,6 +2696,26 @@ export function MapWorkspace({
             )}
           </div>
 
+          {/* Bottom-Left Compact Marker Color Legend */}
+          <div className="absolute bottom-3 left-3 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md px-2.5 py-1.5 flex items-center gap-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-sm bg-violet-200 dark:bg-violet-900 border border-violet-400 dark:border-violet-500 shrink-0" />
+              분양
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 dark:bg-emerald-900 border border-emerald-400 dark:border-emerald-500 shrink-0" />
+              안심
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-200 dark:bg-amber-900 border border-amber-400 dark:border-amber-500 shrink-0" />
+              주의
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-200 dark:bg-rose-900 border border-rose-400 dark:border-rose-500 shrink-0" />
+              위험
+            </span>
+          </div>
+
           {/* Bottom Floating Compare Bar (only shown when user has pinned complexes) */}
           {compareIds.length > 0 && (
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
@@ -2364,18 +2778,21 @@ export function MapWorkspace({
             onSelectTransitStation={(stationId) => {
               setShowTransitRoutes(true);
               setFocusedTransitStationId(stationId);
-              if (stationId && map && transitSnapshot) {
+              if (stationId && map && transitSnapshot && window.kakao?.maps) {
                 const st = transitSnapshot.stations.find(
                   (s) => s.id === stationId
                 );
                 if (st) {
-                  const bounds = new google.maps.LatLngBounds();
-                  bounds.extend({
-                    lat: selectedComplex.lat,
-                    lng: selectedComplex.lng,
-                  });
-                  bounds.extend({lat: st.lat, lng: st.lng});
-                  map.fitBounds(bounds, 84);
+                  const kakaoMaps = window.kakao.maps;
+                  const bounds = new kakaoMaps.LatLngBounds();
+                  bounds.extend(
+                    new kakaoMaps.LatLng(
+                      selectedComplex.lat,
+                      selectedComplex.lng
+                    )
+                  );
+                  bounds.extend(new kakaoMaps.LatLng(st.lat, st.lng));
+                  map.setBounds(bounds, 84, 84, 84, 84);
                 }
               }
             }}

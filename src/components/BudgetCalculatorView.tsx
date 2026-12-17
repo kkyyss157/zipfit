@@ -12,6 +12,7 @@ import {
   evaluateBankRatesForLoans,
   formatEok,
   formatMonthlyMan,
+  getEffectiveLtvPct,
   getStressDsrAddRatePct,
 } from '../utils/finance';
 import {
@@ -36,6 +37,8 @@ export function BudgetCalculatorView({
   onResetProfile,
   onApplyToMap,
 }: BudgetCalculatorViewProps) {
+  const effectiveLtvPct = getEffectiveLtvPct(profile);
+
   const update = <K extends keyof UserFinanceProfile>(
     key: K,
     val: UserFinanceProfile[K]
@@ -106,7 +109,7 @@ export function BudgetCalculatorView({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Calculator className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                01. 내 자금·소득 조건 입력
+                내 자금·소득 조건 입력
               </div>
               <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -366,7 +369,7 @@ export function BudgetCalculatorView({
                     {activeBank ? activeBank.shortName : '직접 입력'}
                   </span>
                 </div>
-                <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 rounded-md px-2.5 py-1.5 leading-snug">
+                <p className="text-[clamp(8px,2.2vw,11px)] tracking-[-0.03em] whitespace-nowrap text-center text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 rounded-md px-1.5 sm:px-2.5 py-1.5 leading-snug">
                   {BANK_RATE_DISCLAIMER}
                 </p>
                 <select
@@ -433,24 +436,79 @@ export function BudgetCalculatorView({
 
               {/* Toggles */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <div>
-                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      생애최초 주택 구입자
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2.5 cursor-pointer min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={profile.isFirstTimeBuyer}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        onChangeProfile({
+                          ...profile,
+                          isFirstTimeBuyer: checked,
+                          ltvLimitPct: checked ? 80 : 70,
+                        });
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        생애최초 주택 구입자
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        LTV {effectiveLtvPct}% 적용 및 취득세 최대 200만원 감면
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      LTV 80% 적용 및 취득세 최대 200만원 감면
+                  </label>
+
+                  <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 shrink-0">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      LTV
+                    </span>
+                    <input
+                      type="number"
+                      aria-label="LTV 기준 비율(%)"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={effectiveLtvPct}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        const clamped = Number.isFinite(raw)
+                          ? Math.min(100, Math.max(0, Math.round(raw)))
+                          : 0;
+                        update('ltvLimitPct', clamped);
+                      }}
+                      className="w-10 text-right text-xs font-mono-num font-bold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      %
+                    </span>
+                    <div className="flex flex-col border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5">
+                      <button
+                        type="button"
+                        aria-label="LTV 비율 올리기"
+                        onClick={() =>
+                          update('ltvLimitPct', Math.min(100, effectiveLtvPct + 1))
+                        }
+                        className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                      >
+                        <ChevronUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="LTV 비율 내리기"
+                        onClick={() =>
+                          update('ltvLimitPct', Math.max(0, effectiveLtvPct - 1))
+                        }
+                        className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={profile.isFirstTimeBuyer}
-                    onChange={(e) =>
-                      update('isFirstTimeBuyer', e.target.checked)
-                    }
-                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
-                  />
-                </label>
+                </div>
 
                 <label className="flex items-center justify-between cursor-pointer">
                   <div>
@@ -497,8 +555,7 @@ export function BudgetCalculatorView({
                     매매 최대 가용 예산
                   </span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    LTV {profile.isFirstTimeBuyer ? '80%' : '70%'} · DSR{' '}
-                    {profile.dsrLimitPct ?? 40}%
+                    LTV {effectiveLtvPct}% · DSR {profile.dsrLimitPct ?? 40}%
                   </span>
                 </div>
                 <div className="text-3xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -598,7 +655,7 @@ export function BudgetCalculatorView({
             {/* DSR Capacity Summary */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                02. DSR {profile.dsrLimitPct ?? 40}% 기준 월 상환 여력 및 현금흐름 가이드
+                DSR {profile.dsrLimitPct ?? 40}% 기준 월 상환 여력 및 현금흐름 가이드
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/70 rounded-lg">
@@ -651,7 +708,7 @@ export function BudgetCalculatorView({
             <div>
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                03. 은행별 참고 금리(%) 및 이자납입 비교
+                은행별 참고 금리(%) 및 이자납입 비교
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                 현재 예상 대출액(매매 주담대{' '}
@@ -669,7 +726,7 @@ export function BudgetCalculatorView({
               행의 &ldquo;금리 적용&rdquo; 클릭 시 앱 전체 시뮬레이션에 반영됩니다
             </span>
           </div>
-          <div className="px-6 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-xs font-medium text-amber-900 dark:text-amber-300">
+          <div className="px-2 sm:px-6 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-[clamp(8.5px,2.3vw,12px)] tracking-[-0.03em] whitespace-nowrap text-center font-medium text-amber-900 dark:text-amber-300">
             ※ {BANK_RATE_DISCLAIMER}
           </div>
 

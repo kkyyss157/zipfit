@@ -1,9 +1,10 @@
 import {useCallback, useRef, useState} from 'react';
-import {useMapsLibrary} from '@vis.gl/react-google-maps';
 import {MapPin, Search, X} from 'lucide-react';
 import {useAutocompleteSuggestions} from '../hooks/useAutocompleteSuggestions';
 import {WorkplaceTarget} from '../types/housing';
+import type {KakaoPlaceDocument} from '../types/kakaoMaps';
 import {WORKPLACE_PRESET_QUERIES} from '../utils/commute';
+import {searchKakaoKeyword} from '../utils/kakaoPlaces';
 
 interface WorkplacePickerProps {
   label: string;
@@ -13,6 +14,51 @@ interface WorkplacePickerProps {
   onCachePreset: (presetId: string, target: WorkplaceTarget) => void;
 }
 
+const FALLBACK_STATION_PRESETS: Record<string, WorkplaceTarget> = {
+  gangnam: {
+    id: 'preset-gangnam',
+    label: '강남역',
+    address: '서울특별시 강남구 강남대로 지하 396',
+    lat: 37.497942,
+    lng: 127.027621,
+  },
+  yeouido: {
+    id: 'preset-yeouido',
+    label: '여의도역',
+    address: '서울특별시 영등포구 의사당대로 지하 101',
+    lat: 37.521624,
+    lng: 126.924191,
+  },
+  gwanghwamun: {
+    id: 'preset-gwanghwamun',
+    label: '광화문역',
+    address: '서울특별시 종로구 세종대로 지하 172',
+    lat: 37.571026,
+    lng: 126.976669,
+  },
+  pangyo: {
+    id: 'preset-pangyo',
+    label: '판교역',
+    address: '경기도 성남시 분당구 판교역로 지하 160',
+    lat: 37.394761,
+    lng: 127.111217,
+  },
+  magok: {
+    id: 'preset-magok',
+    label: '마곡역',
+    address: '서울특별시 강서구 공항대로 지하 163',
+    lat: 37.560183,
+    lng: 126.825448,
+  },
+  jamsil: {
+    id: 'preset-jamsil',
+    label: '잠실역',
+    address: '서울특별시 송파구 올림픽로 지하 265',
+    lat: 37.513261,
+    lng: 127.100133,
+  },
+};
+
 export function WorkplacePicker({
   label,
   value,
@@ -20,57 +66,34 @@ export function WorkplacePicker({
   presetCache,
   onCachePreset,
 }: WorkplacePickerProps) {
-  const placesLib = useMapsLibrary('places');
   const [query, setQuery] = useState('');
   const [resolvingPreset, setResolvingPreset] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const inFlightPresetRef = useRef<string | null>(null);
 
   const {suggestions, isLoading, error, retry, resetSession} =
-    useAutocompleteSuggestions(query, {
-      includedRegionCodes: ['kr'],
-      language: 'ko',
-      region: 'kr',
-    });
+    useAutocompleteSuggestions(query);
 
   const handleSelectSuggestion = useCallback(
-    async (suggestion: google.maps.places.AutocompleteSuggestion) => {
-      if (!placesLib || !suggestion.placePrediction) return;
-      const place = suggestion.placePrediction.toPlace();
-      setLookupError(null);
-      try {
-        await place.fetchFields({
-          fields: ['id', 'displayName', 'formattedAddress', 'location'],
-        });
-        if (!place.location) {
-          setLookupError('좌표를 확인할 수 없는 위치입니다.');
-          return;
-        }
-        const lat =
-          typeof place.location.lat === 'function'
-            ? place.location.lat()
-            : Number(place.location.lat);
-        const lng =
-          typeof place.location.lng === 'function'
-            ? place.location.lng()
-            : Number(place.location.lng);
-
-        onChange({
-          id: place.id || `${lat}-${lng}`,
-          label:
-            place.displayName || suggestion.placePrediction.text.text,
-          address: place.formattedAddress || '',
-          lat,
-          lng,
-        });
-        setQuery('');
-        resetSession();
-      } catch (err) {
-        console.error('Workplace fetchFields failed:', err);
-        setLookupError('장소 좌표를 불러오지 못했습니다.');
+    (doc: KakaoPlaceDocument) => {
+      const lat = Number(doc.y);
+      const lng = Number(doc.x);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        setLookupError('좌표를 확인할 수 없는 위치입니다.');
+        return;
       }
+      setLookupError(null);
+      onChange({
+        id: doc.id || `${lat}-${lng}`,
+        label: doc.place_name,
+        address: doc.road_address_name || doc.address_name || '',
+        lat,
+        lng,
+      });
+      setQuery('');
+      resetSession();
     },
-    [placesLib, onChange, resetSession]
+    [onChange, resetSession]
   );
 
   const handlePresetClick = useCallback(
@@ -82,54 +105,57 @@ export function WorkplacePicker({
         setLookupError(null);
         return;
       }
-      if (!placesLib || inFlightPresetRef.current === preset.id) return;
+      if (inFlightPresetRef.current === preset.id) return;
 
       inFlightPresetRef.current = preset.id;
       setResolvingPreset(preset.id);
       setLookupError(null);
 
       try {
-        const {places} = await placesLib.Place.searchByText({
-          textQuery: preset.query,
-          fields: ['id', 'displayName', 'formattedAddress', 'location'],
-          language: 'ko',
-          region: 'kr',
-          maxResultCount: 1,
-          internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-        } as google.maps.places.SearchByTextRequest);
+        const docs = await searchKakaoKeyword(preset.query, {size: 1});
+        const first = docs[0];
+        if (first) {
+          const lat = Number(first.y);
+          const lng = Number(first.x);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            const target: WorkplaceTarget = {
+              id: first.id || preset.id,
+              label: preset.label,
+              address:
+                first.road_address_name || first.address_name || preset.label,
+              lat,
+              lng,
+            };
+            onCachePreset(preset.id, target);
+            onChange(target);
+            setQuery('');
+            return;
+          }
+        }
 
-        const p = places?.[0];
-        if (p && p.location) {
-          const lat =
-            typeof p.location.lat === 'function'
-              ? p.location.lat()
-              : Number(p.location.lat);
-          const lng =
-            typeof p.location.lng === 'function'
-              ? p.location.lng()
-              : Number(p.location.lng);
-          const target: WorkplaceTarget = {
-            id: p.id || preset.id,
-            label: preset.label,
-            address: p.formattedAddress || preset.label,
-            lat,
-            lng,
-          };
-          onCachePreset(preset.id, target);
-          onChange(target);
+        const fallback = FALLBACK_STATION_PRESETS[preset.id];
+        if (fallback) {
+          onCachePreset(preset.id, fallback);
+          onChange(fallback);
           setQuery('');
         } else {
           setLookupError('역 좌표를 찾지 못했습니다.');
         }
-      } catch (err) {
-        console.error('Preset lookup failed:', err);
-        setLookupError('Google Maps API 요청 제한 또는 오류로 좌표를 불러오지 못했습니다.');
+      } catch {
+        const fallback = FALLBACK_STATION_PRESETS[preset.id];
+        if (fallback) {
+          onCachePreset(preset.id, fallback);
+          onChange(fallback);
+          setQuery('');
+        } else {
+          setLookupError('카카오 장소 검색으로 좌표를 불러오지 못했습니다.');
+        }
       } finally {
         inFlightPresetRef.current = null;
         setResolvingPreset(null);
       }
     },
-    [placesLib, presetCache, onCachePreset, onChange]
+    [presetCache, onCachePreset, onChange]
   );
 
   return (
@@ -207,32 +233,35 @@ export function WorkplacePicker({
 
           {suggestions.length > 0 && (
             <ul className="mt-1 max-h-40 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-700 shadow-sm z-20">
-              {suggestions.map((suggestion) => {
-                const pred = suggestion.placePrediction;
-                if (!pred) return null;
-                return (
-                  <li key={pred.placeId || pred.text.text}>
-                    <button
-                      type="button"
-                      onClick={() => void handleSelectSuggestion(suggestion)}
-                      className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors cursor-pointer"
-                    >
-                      {pred.text.text}
-                    </button>
-                  </li>
-                );
-              })}
+              {suggestions.map((doc) => (
+                <li key={doc.id || `${doc.place_name}-${doc.x}-${doc.y}`}>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSuggestion(doc)}
+                    className="w-full text-left px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors cursor-pointer"
+                  >
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {doc.place_name}
+                    </div>
+                    {(doc.road_address_name || doc.address_name) && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {doc.road_address_name || doc.address_name}
+                      </div>
+                    )}
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
 
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 flex items-center gap-1 flex-nowrap">
             {WORKPLACE_PRESET_QUERIES.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 disabled={resolvingPreset === preset.id}
                 onClick={() => void handlePresetClick(preset)}
-                className="px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="flex-auto text-center px-1.5 py-1 text-[11px] tracking-tight font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
               >
                 {resolvingPreset === preset.id ? `${preset.label}...` : preset.label}
               </button>

@@ -104,29 +104,28 @@ function hashString(str: string): number {
 }
 
 /**
- * Google Places API(New) Place.searchByText 결과를 기반으로
- * 초기 시장 지표를 구성하며, 이후 백엔드 /api/apartments/match 응답이 오면
+ * 카카오 로컬 키워드 검색 결과를 기반으로 초기 시장 지표를 구성하며,
+ * 이후 백엔드 /api/apartments/match 응답이 오면
  * 실제 국토교통부 실거래가 및 공동주택 기본정보로 덮어씁니다.
  */
-export function buildComplexFromGooglePlace(
-  place: google.maps.places.Place,
+export function buildComplexFromKakaoPlace(
+  place: {
+    id: string;
+    place_name: string;
+    address_name: string;
+    road_address_name?: string;
+    x: string;
+    y: string;
+  },
   districtId: string
 ): ApartmentComplex | null {
-  if (!place.location || !place.displayName) return null;
-
-  const lat =
-    typeof place.location.lat === 'function'
-      ? place.location.lat()
-      : Number(place.location.lat);
-  const lng =
-    typeof place.location.lng === 'function'
-      ? place.location.lng()
-      : Number(place.location.lng);
-
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const lat = Number(place.y);
+  const lng = Number(place.x);
+  const name = place.place_name?.trim();
+  if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
   const region = resolveRegionSelection(districtId);
-  const seed = hashString(place.id || place.displayName);
+  const seed = hashString(place.id || name);
 
   const is33 = seed % 5 !== 0;
   const areaPyeong = is33 ? 33 : 24;
@@ -166,15 +165,17 @@ export function buildComplexFromGooglePlace(
   const priorMortgageMan =
     seed % 7 === 0 ? Math.round((salePriceMan * 0.14) / 500) * 500 : 0;
 
+  // Prefer jibun address_name if available for accurate dong/umdNm parsing, fallback to road_address_name
+  const address =
+    place.address_name?.trim() || place.road_address_name?.trim() || '주소 정보';
+
   return {
-    id: place.id || `${place.displayName}-${lat.toFixed(4)}`,
-    name: place.displayName,
-    address: place.formattedAddress || '주소 정보',
+    id: place.id || `${name}-${lat.toFixed(4)}`,
+    name,
+    address,
     districtId,
     lat,
     lng,
-    googleRating: place.rating ?? undefined,
-    googleRatingCount: place.userRatingCount ?? undefined,
     areaPyeong,
     areaSqm,
     households,

@@ -1,14 +1,15 @@
 import {useEffect, useRef} from 'react';
-import {useMap, useMapsLibrary} from '@vis.gl/react-google-maps';
+import {useKakaoMap} from '../components/KakaoMapProvider';
+import type {KakaoPolylineInstance, LatLngLiteral} from '../types/kakaoMaps';
+import {estimateTransitMinutes, haversineKm} from '../utils/commute';
 
-type ComputeRoutesPromise = ReturnType<
-  typeof google.maps.routes.Route.computeRoutes
->;
+export type TravelMode = 'TRANSIT' | 'DRIVING';
 
 export interface RouteMeasurement {
   distanceMeters: number;
   durationMinutes: number;
-  travelMode: google.maps.TravelModeString;
+  travelMode: TravelMode;
+  source: 'kakao_navi' | 'estimated';
 }
 
 export interface RouteOverlayState {
@@ -18,11 +19,40 @@ export interface RouteOverlayState {
 }
 
 interface RouteOverlayProps {
-  origin: google.maps.LatLngLiteral | null;
-  destination: google.maps.LatLngLiteral | null;
-  travelMode: google.maps.TravelModeString;
+  origin: LatLngLiteral | null;
+  destination: LatLngLiteral | null;
+  travelMode: TravelMode;
   color?: string;
   onStateChange?: (state: RouteOverlayState) => void;
+}
+
+function buildArcPath(
+  origin: LatLngLiteral,
+  dest: LatLngLiteral
+): LatLngLiteral[] {
+  const steps = 24;
+  const dx = dest.lng - origin.lng;
+  const dy = dest.lat - origin.lat;
+  const len = Math.hypot(dx, dy) || 1;
+  const bend = Math.min(len * 0.14, 0.018);
+  const perpLat = (-dx / len) * bend;
+  const perpLng = (dy / len) * bend;
+
+  const pts: LatLngLiteral[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const arc = Math.sin(t * Math.PI);
+    pts.push({
+      lat: origin.lat + dy * t + perpLat * arc,
+      lng: origin.lng + dx * t + perpLng * arc,
+    });
+  }
+  return pts;
+}
+
+interface CachedKakaoRoute {
+  path: LatLngLiteral[];
+  state: RouteOverlayState;
 }
 
 export function RouteOverlay({
@@ -32,15 +62,9 @@ export function RouteOverlay({
   color = '#2563EB',
   onStateChange,
 }: RouteOverlayProps) {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
-  const polylinesRef = useRef<google.maps.Polyline[]>([]);
-  const lastFetchedKeyRef = useRef<string | null>(null);
-  const lastStateByKeyRef = useRef<Record<string, RouteOverlayState>>({});
-  const inFlightRef = useRef<{
-    key: string;
-    promise: ComputeRoutesPromise;
-  } | null>(null);
+  const map = useKakaoMap();
+  const polylineRef = useRef<KakaoPolylineInstance | null>(null);
+  const cacheRef = useRef<Record<string, CachedKakaoRoute>>({});
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
 
@@ -50,135 +74,176 @@ export function RouteOverlay({
   const destLng = destination?.lng ?? null;
 
   useEffect(() => {
+    const clearPolyline = () => {
+      if (polylineRef.current) {
+        polylineRef.current.setMap(null);
+        polylineRef.current = null;
+      }
+    };
+
     if (
-      !routesLib ||
       !map ||
+      !window.kakao?.maps ||
       originLat === null ||
       originLng === null ||
       destLat === null ||
       destLng === null
     ) {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
+      clearPolyline();
       onStateChangeRef.current?.({status: 'idle', measurement: null});
       return;
     }
 
+    const kakaoMaps = window.kakao.maps;
+    const originPt: LatLngLiteral = {lat: originLat, lng: originLng};
+    const destPt: LatLngLiteral = {lat: destLat, lng: destLng};
     const requestKey = `${originLat},${originLng}->${destLat},${destLng}:${travelMode}`;
-    if (lastFetchedKeyRef.current === requestKey) {
-      polylinesRef.current.forEach((p) => {
-        if (p.getMap() !== map) p.setMap(map);
+
+    const drawRoute = (pathPts: LatLngLiteral[], isDashed: boolean) => {
+      clearPolyline();
+      const kakaoPath = pathPts.map(
+        (p) => new kakaoMaps.LatLng(p.lat, p.lng)
+      );
+      const poly = new kakaoMaps.Polyline({
+        path: kakaoPath,
+        strokeWeight: 5,
+        strokeColor: color,
+        strokeOpacity: 0.9,
+        strokeStyle: isDashed ? 'shortdash' : 'solid',
+        endArrow: true,
+        zIndex: 25,
+        map,
       });
-      const cachedState = lastStateByKeyRef.current[requestKey];
-      if (cachedState) {
-        onStateChangeRef.current?.(cachedState);
-      }
+      polylineRef.current = poly;
+
+      const bounds = new kakaoMaps.LatLngBounds();
+      kakaoPath.forEach((pt) => bounds.extend(pt));
+      map.setBounds(bounds, 64, 64, 64, 64);
+    };
+
+    const cached = cacheRef.current[requestKey];
+    if (cached) {
+      drawRoute(cached.path, cached.state.measurement?.source === 'estimated');
+      onStateChangeRef.current?.(cached.state);
       return;
     }
 
     let cancelled = false;
-    const reusesInFlight = inFlightRef.current?.key === requestKey;
-    let activePromise: ComputeRoutesPromise;
 
-    onStateChangeRef.current?.({status: 'loading', measurement: null});
-
-    if (reusesInFlight && inFlightRef.current) {
-      activePromise = inFlightRef.current.promise;
-    } else {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-      lastFetchedKeyRef.current = null;
-
-      const request: google.maps.routes.ComputeRoutesRequest = {
-        origin: {lat: originLat, lng: originLng},
-        destination: {lat: destLat, lng: destLng},
-        travelMode,
-        fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-      };
-
-      activePromise = routesLib.Route.computeRoutes(request);
-      inFlightRef.current = {key: requestKey, promise: activePromise};
-    }
-
-    activePromise
-      .then(({routes}) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) {
-          inFlightRef.current = null;
-        }
-        lastFetchedKeyRef.current = requestKey;
-
-        if (!routes || routes.length === 0) {
-          const emptyState: RouteOverlayState = {
-            status: 'empty',
-            measurement: null,
-            message:
-              travelMode === 'DRIVING'
-                ? '한국 지역에서는 Google 자동차 경로가 제한될 수 있습니다. 대중교통 모드를 이용해 주세요.'
-                : '해당 구간의 경로 데이터를 찾지 못했습니다.',
-          };
-          lastStateByKeyRef.current[requestKey] = emptyState;
-          onStateChangeRef.current?.(emptyState);
-          return;
-        }
-
-        const route = routes[0];
-        const newPolylines = route.createPolylines();
-        newPolylines.forEach((polyline: google.maps.Polyline) => {
-          polyline.setOptions({
-            strokeColor: color,
-            strokeOpacity: 0.9,
-            strokeWeight: 5,
-          });
-          polyline.setMap(map);
-        });
-        polylinesRef.current = newPolylines;
-
-        if (route.viewport) {
-          map.fitBounds(route.viewport, 64);
-        }
-
-        const durationMs = route.durationMillis ?? 0;
-        const distanceM = route.distanceMeters ?? 0;
-        const successState: RouteOverlayState = {
+    const straightKm = haversineKm(originPt, destPt);
+    const buildEstimated = (
+      mode: TravelMode,
+      note?: string
+    ): CachedKakaoRoute => {
+      const detour = mode === 'DRIVING' ? 1.32 : 1.28;
+      const distanceMeters = Math.max(200, Math.round(straightKm * detour * 1000));
+      const durationMinutes =
+        mode === 'TRANSIT'
+          ? estimateTransitMinutes(originPt, destPt)
+          : Math.max(5, Math.round((straightKm * detour) / 0.42 + 6));
+      return {
+        path: buildArcPath(originPt, destPt),
+        state: {
           status: 'success',
           measurement: {
-            distanceMeters: distanceM,
-            durationMinutes: Math.max(1, Math.round(durationMs / 60000)),
-            travelMode,
+            distanceMeters,
+            durationMinutes,
+            travelMode: mode,
+            source: 'estimated',
           },
-        };
-        lastStateByKeyRef.current[requestKey] = successState;
-        onStateChangeRef.current?.(successState);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        if (inFlightRef.current?.key === requestKey) {
-          inFlightRef.current = null;
+          message: note,
+        },
+      };
+    };
+
+    if (travelMode === 'TRANSIT') {
+      const est = buildEstimated('TRANSIT');
+      cacheRef.current[requestKey] = est;
+      drawRoute(est.path, true);
+      onStateChangeRef.current?.(est.state);
+      return;
+    }
+
+    // DRIVING mode: request real Korean road route via server-side Kakao Mobility proxy
+    onStateChangeRef.current?.({status: 'loading', measurement: null});
+
+    const qs = new URLSearchParams({
+      originLat: String(originLat),
+      originLng: String(originLng),
+      destLat: String(destLat),
+      destLng: String(destLng),
+    });
+
+    fetch(`/api/kakao/directions?${qs.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            configured?: boolean;
+            found?: boolean;
+            distanceMeters?: number;
+            durationSeconds?: number;
+            path?: LatLngLiteral[];
+          } | null
+        ) => {
+          if (cancelled) return;
+          if (
+            data?.configured &&
+            data.found &&
+            Array.isArray(data.path) &&
+            data.path.length >= 2
+          ) {
+            const realEntry: CachedKakaoRoute = {
+              path: data.path,
+              state: {
+                status: 'success',
+                measurement: {
+                  distanceMeters: data.distanceMeters ?? 0,
+                  durationMinutes: Math.max(
+                    1,
+                    Math.round((data.durationSeconds ?? 0) / 60)
+                  ),
+                  travelMode: 'DRIVING',
+                  source: 'kakao_navi',
+                },
+              },
+            };
+            cacheRef.current[requestKey] = realEntry;
+            drawRoute(realEntry.path, false);
+            onStateChangeRef.current?.(realEntry.state);
+            return;
+          }
+
+          const fallback = buildEstimated(
+            'DRIVING',
+            !data?.configured
+              ? 'KAKAO_REST_API_KEY 설정 시 카카오내비 실제 도로 경로가 표시됩니다.'
+              : undefined
+          );
+          cacheRef.current[requestKey] = fallback;
+          drawRoute(fallback.path, true);
+          onStateChangeRef.current?.(fallback.state);
         }
-        lastFetchedKeyRef.current = requestKey;
-        const errState: RouteOverlayState = {
-          status: 'error',
-          measurement: null,
-          message:
-            travelMode === 'DRIVING'
-              ? '자동차 경로 계산이 지원되지 않거나 실패했습니다. 대중교통 모드로 확인해 주세요.'
-              : '경로를 불러오지 못했습니다. Routes API 활성화 또는 할당량을 확인해 주세요.',
-        };
-        lastStateByKeyRef.current[requestKey] = errState;
-        onStateChangeRef.current?.(errState);
-        console.error('Route computation failed:', error);
+      )
+      .catch(() => {
+        if (cancelled) return;
+        const fallback = buildEstimated('DRIVING');
+        cacheRef.current[requestKey] = fallback;
+        drawRoute(fallback.path, true);
+        onStateChangeRef.current?.(fallback.state);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [routesLib, map, originLat, originLng, destLat, destLng, travelMode, color]);
+  }, [map, originLat, originLng, destLat, destLng, travelMode, color]);
 
   useEffect(() => {
     return () => {
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
+      if (polylineRef.current) {
+        polylineRef.current.setMap(null);
+        polylineRef.current = null;
+      }
     };
   }, []);
 

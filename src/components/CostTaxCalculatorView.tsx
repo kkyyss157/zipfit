@@ -1,10 +1,19 @@
 import {useState} from 'react';
-import {ArrowRight, Calculator, Receipt, Wallet} from 'lucide-react';
+import {
+  ArrowRight,
+  Calculator,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Receipt,
+  Wallet,
+} from 'lucide-react';
 import {BudgetResult, UserFinanceProfile} from '../types/housing';
 import {
   calculateDetailedTransactionCosts,
   formatEok,
   formatMonthlyMan,
+  getEffectiveLtvPct,
 } from '../utils/finance';
 
 interface CostTaxCalculatorViewProps {
@@ -42,9 +51,16 @@ export function CostTaxCalculatorView({
   const extraReserveMan = Math.max(0, movingInteriorMan);
   const totalOutOfPocketCostMan = costs.totalClosingCostMan + extraReserveMan;
 
+  const buyLtvRatio =
+    isFirstTimeBuyer === profile.isFirstTimeBuyer
+      ? getEffectiveLtvPct(profile) / 100
+      : isFirstTimeBuyer
+      ? 0.8
+      : 0.7;
+
   const assumedLoanMan =
     dealType === 'buy'
-      ? Math.min(budget.maxMortgageLoanMan, Math.round(priceMan * (isFirstTimeBuyer ? 0.8 : 0.7)))
+      ? Math.min(budget.maxMortgageLoanMan, Math.round(priceMan * buyLtvRatio))
       : Math.min(budget.maxJeonseLoanMan, Math.round(priceMan * 0.8));
 
   const equityNeededMan = Math.max(0, priceMan - assumedLoanMan);
@@ -98,7 +114,7 @@ export function CostTaxCalculatorView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Calculator className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                01. 거래 조건 입력
+                거래 조건 입력
               </div>
               <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs">
                 <button
@@ -127,7 +143,7 @@ export function CostTaxCalculatorView({
             </div>
 
             {/* Price */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-slate-700 dark:text-slate-300">
                   {dealType === 'buy' ? '매매 거래가' : '전세 보증금'}
@@ -136,28 +152,63 @@ export function CostTaxCalculatorView({
                   {formatEok(priceMan)}
                 </span>
               </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="거래 금액 1,000만원 내리기"
+                  onClick={() =>
+                    setPriceMan((prev) => Math.max(0, prev - 1000))
+                  }
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex-1 flex items-center border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-white dark:bg-slate-800 focus-within:border-emerald-600 dark:focus-within:border-emerald-400">
+                  <input
+                    type="number"
+                    aria-label="거래 금액 직접 입력(만원)"
+                    min={0}
+                    max={1000000}
+                    step={1000}
+                    value={priceMan}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      const clamped = Number.isFinite(raw)
+                        ? Math.min(1000000, Math.max(0, Math.round(raw)))
+                        : 0;
+                      setPriceMan(clamped);
+                    }}
+                    className="w-full text-right text-xs font-mono-num font-semibold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                    만원
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="거래 금액 1,000만원 올리기"
+                  onClick={() =>
+                    setPriceMan((prev) => Math.min(1000000, prev + 1000))
+                  }
+                  className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <input
                 type="range"
-                min={10000}
+                min={0}
                 max={300000}
                 step={1000}
-                value={Math.min(300000, Math.max(10000, priceMan))}
+                value={Math.min(300000, Math.max(0, priceMan))}
                 onChange={(e) => setPriceMan(Number(e.target.value))}
                 className="w-full accent-emerald-600 cursor-pointer"
               />
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1000}
-                  max={1000000}
-                  step={500}
-                  value={priceMan}
-                  onChange={(e) =>
-                    setPriceMan(Math.max(0, Number(e.target.value) || 0))
-                  }
-                  className="flex-1 px-3 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-400"
-                />
-                <span className="text-xs text-slate-500 dark:text-slate-400">만원</span>
+              <div className="flex justify-between text-[11px] text-slate-400 dark:text-slate-500 tabular-nums">
+                <span>0원</span>
+                <span>15억</span>
+                <span>30억</span>
               </div>
             </div>
 
@@ -284,8 +335,9 @@ export function CostTaxCalculatorView({
             {/* Itemized Table */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  02. 세목별 상세 산출 내역
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <ClipboardList className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  세목별 상세 산출 내역
                 </h2>
               </div>
               <dl className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">

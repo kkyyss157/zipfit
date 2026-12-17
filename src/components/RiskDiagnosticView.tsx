@@ -1,5 +1,11 @@
 import {useState} from 'react';
-import {AlertTriangle, CheckCircle2, ShieldAlert, ShieldCheck} from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileSearch,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import {RiskDiagnosticInput} from '../types/housing';
 import {formatEok} from '../utils/finance';
 import {evaluatePropertyRisk} from '../utils/risk';
@@ -40,8 +46,9 @@ export function RiskDiagnosticView() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Input Form */}
           <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              01. 매물 및 등기부 정보 입력
+            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <FileSearch className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              매물 및 등기부 정보 입력
             </h2>
 
             <div className="space-y-1.5">

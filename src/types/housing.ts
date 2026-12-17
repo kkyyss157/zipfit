@@ -1,4 +1,4 @@
-export type DealMode = 'both' | 'buy' | 'jeonse';
+export type DealMode = 'presale' | 'both' | 'buy' | 'jeonse';
 
 export type ActiveTab = 'map' | 'calculator' | 'loan' | 'risk' | 'compare' | 'tax';
 
@@ -23,8 +23,10 @@ export interface UserFinanceProfile {
   mortgageRate: number;
   /** 전세대출 예상 연금리 (%) */
   jeonseRate: number;
-  /** 생애최초 여부 (LTV 80% vs 70%, 취득세 감면) */
+  /** 생애최초 여부 (기본 LTV 80% vs 70%, 취득세 감면) */
   isFirstTimeBuyer: boolean;
+  /** 적용 LTV 한도 비율 (%, 기본 생애최초 80 / 일반 70) */
+  ltvLimitPct?: number;
   /** 스트레스 DSR 가산 금리 적용 여부 */
   applyStressDsr: boolean;
   /** 스트레스 DSR 적용 단계 */
@@ -164,6 +166,16 @@ export interface ApartmentComplex {
   jeonseCount?: number;
   matchedMolitName?: string;
   dongName?: string;
+  /** 분양중인 신규 단지 여부 */
+  isPresale?: boolean;
+  /** 분양 상태 라벨 */
+  presaleStage?: '청약접수중' | '선착순분양' | '분양예정';
+  /** 분양/입주 예정 일정 안내 */
+  presaleSchedule?: string;
+  /** 시공사 / 브랜드 */
+  developer?: string;
+  /** 시·도 코드 (전국 분양 필터링용) */
+  sidoCode?: string;
 }
 
 export interface ChecklistState {

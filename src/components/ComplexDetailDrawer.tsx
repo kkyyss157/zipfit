@@ -32,7 +32,7 @@ import {
 } from '../utils/finance';
 import {evaluateComplexRisk} from '../utils/risk';
 import {estimateTransitMinutes} from '../utils/commute';
-import {RouteOverlayState} from '../hooks/useRouteCalculator';
+import {RouteOverlayState, TravelMode} from '../hooks/useRouteCalculator';
 import {
   BANK_RATE_DISCLAIMER,
   findBankPresetById,
@@ -58,10 +58,10 @@ interface ComplexDetailDrawerProps {
   onToggleCompare: (complexId: string) => void;
   onClose: () => void;
   activeRouteTarget: 'wp1' | 'wp2' | null;
-  activeTravelMode: google.maps.TravelModeString;
+  activeTravelMode: TravelMode;
   onRequestRoute: (
     target: 'wp1' | 'wp2' | null,
-    mode: google.maps.TravelModeString
+    mode: TravelMode
   ) => void;
   routeState: RouteOverlayState;
   transitSnapshot: NearbyTransitSnapshot | null;
@@ -162,17 +162,31 @@ export function ComplexDetailDrawer({
   );
 
   return (
-    <aside className="absolute inset-0 lg:static lg:inset-auto w-full lg:w-[420px] bg-white dark:bg-slate-900 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col lg:h-full overflow-hidden shrink-0 z-30 lg:z-20">
+    <aside className="absolute inset-0 lg:static lg:inset-auto w-full lg:w-[420px] bg-white dark:bg-slate-900 lg:border-l-2 border-slate-300 dark:border-slate-700 lg:shadow-[-4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:lg:shadow-[-4px_0_18px_-4px_rgba(0,0,0,0.55)] flex flex-col lg:h-full overflow-hidden shrink-0 z-30 lg:z-20">
       {/* Header */}
       <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-              {complex.name}
-            </h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              {complex.isPresale && (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-200 border border-violet-300 dark:border-violet-700 rounded shrink-0">
+                  {complex.presaleStage ?? '분양중'}
+                </span>
+              )}
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                {complex.name}
+              </h2>
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
               {complex.address}
             </p>
+            {complex.isPresale && (complex.developer || complex.presaleSchedule) && (
+              <p className="text-[11px] font-medium text-violet-700 dark:text-violet-300 truncate mt-1">
+                {[complex.developer, complex.presaleSchedule]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -188,7 +202,11 @@ export function ComplexDetailDrawer({
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
             <span>전용 {complex.areaSqm}㎡ ({complex.areaPyeong}평형)</span>
             <span aria-hidden="true">·</span>
-            <span>{complex.builtYear}년식</span>
+            <span>
+              {complex.isPresale
+                ? `${complex.builtYear}년 입주예정`
+                : `${complex.builtYear}년식`}
+            </span>
             <span aria-hidden="true">·</span>
             <span>{complex.households.toLocaleString('ko-KR')}세대</span>
             {complex.googleRating && (
@@ -205,12 +223,20 @@ export function ComplexDetailDrawer({
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2">
-            <SafetyBadge
-              level={risk.level}
-              label={`안전도 ${risk.levelLabel} (${risk.score}점)`}
-            />
+            {complex.isPresale ? (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-violet-600 border border-violet-700 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+                분양중 · {complex.presaleStage ?? '분양'}
+              </span>
+            ) : (
+              <SafetyBadge
+                level={risk.level}
+                label={`안전도 ${risk.levelLabel} (${risk.score}점)`}
+              />
+            )}
             <span className="text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-              전세가율 {risk.jeonseRatioPct}%
+              {complex.isPresale
+                ? `예상 전세가율 ${risk.jeonseRatioPct}%`
+                : `전세가율 ${risk.jeonseRatioPct}%`}
             </span>
           </div>
 
@@ -528,7 +554,7 @@ export function ComplexDetailDrawer({
                     </button>
                   </div>
                 </div>
-                <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-[10px] font-medium text-amber-900 dark:text-amber-200 leading-snug">
+                <div className="px-1.5 sm:px-3 py-1.5 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-[clamp(8.5px,2.35vw,10.5px)] tracking-[-0.03em] whitespace-nowrap text-center font-medium text-amber-900 dark:text-amber-200 leading-snug">
                   ※ {BANK_RATE_DISCLAIMER}
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
@@ -605,7 +631,7 @@ export function ComplexDetailDrawer({
               </h3>
               {!commute.workplace1 && !commute.workplace2 ? (
                 <div className="p-3 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg">
-                  좌측 필터에서 직장 1(또는 배우자 직장)을 설정하면 예상 통근 시간과 Google Maps 실제 경로를 확인할 수 있습니다.
+                  좌측 필터에서 직장 1(또는 배우자 직장)을 설정하면 예상 통근 시간과 카카오 지도 경로를 확인할 수 있습니다.
                 </div>
               ) : (
                 <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
@@ -720,12 +746,23 @@ export function ComplexDetailDrawer({
                         </div>
                       </div>
                       {routeState.status === 'success' && routeState.measurement ? (
-                        <div className="text-xs text-blue-950 dark:text-blue-100 tabular-nums">
-                          Google Routes 실측:{' '}
-                          <strong>{routeState.measurement.durationMinutes}분</strong>{' '}
-                          ·{' '}
-                          {(routeState.measurement.distanceMeters / 1000).toFixed(1)}
-                          km
+                        <div className="space-y-1">
+                          <div className="text-xs text-blue-950 dark:text-blue-100 tabular-nums">
+                            {routeState.measurement.source === 'kakao_navi'
+                              ? '카카오내비 실측: '
+                              : routeState.measurement.travelMode === 'DRIVING'
+                              ? '자동차 예상 경로: '
+                              : '대중교통 예상 경로: '}
+                            <strong>{routeState.measurement.durationMinutes}분</strong>{' '}
+                            ·{' '}
+                            {(routeState.measurement.distanceMeters / 1000).toFixed(1)}
+                            km
+                          </div>
+                          {routeState.message && (
+                            <p className="text-[11px] text-blue-700/80 dark:text-blue-300/80">
+                              {routeState.message}
+                            </p>
+                          )}
                         </div>
                       ) : routeState.status === 'empty' ||
                         routeState.status === 'error' ? (

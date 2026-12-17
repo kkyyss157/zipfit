@@ -1,5 +1,4 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {APIProvider} from '@vis.gl/react-google-maps';
 import {
   ActiveTab,
   ApartmentComplex,
@@ -10,6 +9,8 @@ import {
   UserFinanceProfile,
 } from './types/housing';
 import {calculateUserBudget} from './utils/finance';
+import {NATIONWIDE_PRESALE_COMPLEXES} from './data/presaleComplexes';
+import {KakaoMapProvider} from './components/KakaoMapProvider';
 import {TopBar} from './components/TopBar';
 import {MapWorkspace} from './components/MapWorkspace';
 import {BudgetCalculatorView} from './components/BudgetCalculatorView';
@@ -19,10 +20,9 @@ import {RiskDiagnosticView} from './components/RiskDiagnosticView';
 import {CompareView} from './components/CompareView';
 import {SimpleCalculatorPopover} from './components/SimpleCalculatorPopover';
 
-const BUILD_TIME_API_KEY = (
-  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || ''
+const BUILD_TIME_KAKAO_JS_KEY = (
+  (import.meta.env.VITE_KAKAO_MAP_APP_KEY as string) || ''
 ).trim();
-const MAPS_LIBRARIES: string[] = ['places', 'marker', 'routes'];
 
 const DEFAULT_FINANCE_PROFILE: UserFinanceProfile = {
   cashMan: 30000, // 3억
@@ -33,6 +33,7 @@ const DEFAULT_FINANCE_PROFILE: UserFinanceProfile = {
   mortgageRate: 4.35,
   jeonseRate: 4.25,
   isFirstTimeBuyer: true,
+  ltvLimitPct: 80,
   applyStressDsr: true,
   stressDsrStage: 'stage2',
   stressDsrRegion: 'metro',
@@ -67,11 +68,9 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
-  const [mapsApiKey, setMapsApiKey] = useState<string>(BUILD_TIME_API_KEY);
-  const [isResolvingMapsKey, setIsResolvingMapsKey] = useState<boolean>(
-    BUILD_TIME_API_KEY.length === 0
-  );
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [kakaoJsKey, setKakaoJsKey] = useState<string>(BUILD_TIME_KAKAO_JS_KEY);
+  const [kakaoRestConfigured, setKakaoRestConfigured] = useState<boolean>(false);
+  const [isResolvingMapsKey, setIsResolvingMapsKey] = useState<boolean>(true);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEYS.theme);
@@ -87,10 +86,20 @@ export default function App() {
   const [dealMode, setDealMode] = useState<DealMode>('both');
   const [sidebarTab, setSidebarTab] = useState<'filter' | 'list'>('filter');
 
-  const [profile, setProfile] = useState<UserFinanceProfile>(() => ({
-    ...DEFAULT_FINANCE_PROFILE,
-    ...readStorage(STORAGE_KEYS.profile, DEFAULT_FINANCE_PROFILE),
-  }));
+  const [profile, setProfile] = useState<UserFinanceProfile>(() => {
+    const saved = readStorage<Partial<UserFinanceProfile>>(
+      STORAGE_KEYS.profile,
+      {}
+    );
+    const merged: UserFinanceProfile = {
+      ...DEFAULT_FINANCE_PROFILE,
+      ...saved,
+    };
+    if (typeof saved.ltvLimitPct !== 'number') {
+      merged.ltvLimitPct = merged.isFirstTimeBuyer ? 80 : 70;
+    }
+    return merged;
+  });
   const [commute, setCommute] = useState<CommuteConfig>(DEFAULT_COMMUTE_CONFIG);
 
   const [selectedDistrictId, setSelectedDistrictId] = useState('11::11440');
@@ -111,19 +120,28 @@ export default function App() {
     readStorage(STORAGE_KEYS.compareIds, [])
   );
 
-  // Resolve Google Maps browser key at runtime if build-time VITE env was empty
+  // Resolve Kakao Maps JS key and REST availability at runtime from server config
   useEffect(() => {
-    if (BUILD_TIME_API_KEY.length > 0) return;
     let cancelled = false;
     fetch('/api/config/maps')
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: {apiKey?: string} | null) => {
-        if (cancelled) return;
-        const resolved = typeof data?.apiKey === 'string' ? data.apiKey.trim() : '';
-        if (resolved) setMapsApiKey(resolved);
-      })
+      .then(
+        (
+          data: {kakaoJsKey?: string; kakaoRestConfigured?: boolean} | null
+        ) => {
+          if (cancelled) return;
+          const resolved =
+            typeof data?.kakaoJsKey === 'string' ? data.kakaoJsKey.trim() : '';
+          if (resolved && !BUILD_TIME_KAKAO_JS_KEY) {
+            setKakaoJsKey(resolved);
+          }
+          if (typeof data?.kakaoRestConfigured === 'boolean') {
+            setKakaoRestConfigured(data.kakaoRestConfigured);
+          }
+        }
+      )
       .catch(() => {
-        // Ignore network errors; fallback UI will notify missing key
+        // Ignore network errors; KakaoMapCanvas shows setup guide if key missing
       })
       .finally(() => {
         if (!cancelled) setIsResolvingMapsKey(false);
@@ -131,13 +149,6 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  // Listen to global Demo Key quota events (Google Maps Case A)
-  useEffect(() => {
-    const handler = () => setQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', handler);
-    return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
 
   // Sync dark mode class on <html> and persist preference
@@ -204,6 +215,9 @@ export default function App() {
 
   const allKnownComplexes = useMemo(() => {
     const mapById: Record<string, ApartmentComplex> = {};
+    NATIONWIDE_PRESALE_COMPLEXES.forEach((item) => {
+      mapById[item.id] = item;
+    });
     Object.values(complexesByDistrict).forEach((list) => {
       list.forEach((item) => {
         mapById[item.id] = item;
@@ -281,29 +295,11 @@ export default function App() {
   }
 
   return (
-    <APIProvider
-      apiKey={mapsApiKey}
-      language="ko"
-      region="KR"
-      libraries={MAPS_LIBRARIES}
+    <KakaoMapProvider
+      appKey={kakaoJsKey}
+      restConfigured={kakaoRestConfigured}
     >
       <div className="h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden transition-colors duration-200">
-        {quotaExceeded && (
-          <div className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-200 dark:border-amber-800/80 text-amber-900 dark:text-amber-200 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
-            <span>
-              Google Maps Platform quota reached. If you are the app owner, visit{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-semibold text-amber-950 dark:text-amber-100 hover:text-amber-800 dark:hover:text-white"
-              >
-                maps developer site
-              </a>{' '}
-              for instructions to update your account.
-            </span>
-          </div>
-        )}
 
         <TopBar
           activeTab={activeTab}
@@ -394,7 +390,11 @@ export default function App() {
             onSelectComplexOnMap={(id) => {
               const target = allKnownComplexes[id];
               if (target) {
-                setSelectedDistrictId(target.districtId);
+                if (target.isPresale) {
+                  setDealMode('presale');
+                } else {
+                  setSelectedDistrictId(target.districtId);
+                }
               }
               setSelectedComplexId(id);
               setActiveTab('map');
@@ -404,6 +404,6 @@ export default function App() {
           />
         )}
       </div>
-    </APIProvider>
+    </KakaoMapProvider>
   );
 }

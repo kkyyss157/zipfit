@@ -33,9 +33,9 @@ async function startServer() {
     next();
   });
 
-  // Lightweight per-IP sliding-window rate limiter to protect MOLIT API quota
+  // Lightweight per-IP sliding-window rate limiter to protect MOLIT & Kakao API quotas
   const RATE_WINDOW_MS = 60_000;
-  const RATE_MAX_REQUESTS = 60;
+  const RATE_MAX_REQUESTS = 120;
   const MAX_TRACKED_IPS = 2000;
   const apiRateBuckets = new Map<string, {count: number; resetAt: number}>();
 
@@ -74,15 +74,210 @@ async function startServer() {
     });
   });
 
-  // Public browser Google Maps JS key fallback when runtime env is injected after build
+  // Public browser Kakao Maps JS key fallback when runtime env is injected after build
   app.get('/api/config/maps', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const apiKey = (
-      process.env.VITE_GOOGLE_MAPS_API_KEY ||
-      process.env.GOOGLE_MAPS_API_KEY ||
+    const kakaoJsKey = (
+      process.env.VITE_KAKAO_MAP_APP_KEY ||
+      process.env.KAKAO_JS_APP_KEY ||
+      process.env.KAKAO_MAP_APP_KEY ||
       ''
     ).trim();
-    res.json({apiKey});
+    const kakaoRestConfigured = Boolean(
+      (process.env.KAKAO_REST_API_KEY || '').trim()
+    );
+    res.json({kakaoJsKey, kakaoRestConfigured});
+  });
+
+  // Server-side Kakao Local keyword/category search proxy (uses private KAKAO_REST_API_KEY)
+  const ALLOWED_KAKAO_CATEGORIES = new Set([
+    'SW8',
+    'AT4',
+    'SC4',
+    'CS2',
+    'BK9',
+    'HP8',
+    'MT1',
+    'CT1',
+  ]);
+  app.get('/api/kakao/search', async (req: Request, res: Response) => {
+    const restKey = (process.env.KAKAO_REST_API_KEY || '').trim();
+    if (!restKey) {
+      res.json({configured: false, documents: []});
+      return;
+    }
+
+    const mode = req.query.mode === 'category' ? 'category' : 'keyword';
+    const queryStr =
+      typeof req.query.query === 'string' ? req.query.query.trim().slice(0, 120) : '';
+    const categoryCode =
+      typeof req.query.category === 'string' ? req.query.category.trim().toUpperCase() : '';
+
+    if (mode === 'keyword' && queryStr.length === 0) {
+      res.status(400).json({error: '검색어(query)가 필요합니다.'});
+      return;
+    }
+    if (mode === 'category' && !ALLOWED_KAKAO_CATEGORIES.has(categoryCode)) {
+      res.status(400).json({error: '유효한 카테고리 코드가 필요합니다.'});
+      return;
+    }
+
+    const params = new URLSearchParams();
+    if (mode === 'keyword') {
+      params.set('query', queryStr);
+    } else {
+      params.set('category_group_code', categoryCode);
+    }
+
+    const x = Number(req.query.x);
+    const y = Number(req.query.y);
+    if (
+      Number.isFinite(x) &&
+      Number.isFinite(y) &&
+      x >= -180 &&
+      x <= 180 &&
+      y >= -90 &&
+      y <= 90
+    ) {
+      params.set('x', String(x));
+      params.set('y', String(y));
+      const radiusRaw = Number(req.query.radius);
+      if (Number.isFinite(radiusRaw) && radiusRaw > 0) {
+        params.set('radius', String(Math.min(20000, Math.round(radiusRaw))));
+      }
+      if (req.query.sort === 'distance') {
+        params.set('sort', 'distance');
+      }
+    }
+
+    const sizeRaw = Number(req.query.size ?? 15);
+    const size =
+      Number.isInteger(sizeRaw) && sizeRaw >= 1 && sizeRaw <= 15 ? sizeRaw : 15;
+    params.set('size', String(size));
+
+    const endpoint =
+      mode === 'category'
+        ? 'https://dapi.kakao.com/v2/local/search/category.json'
+        : 'https://dapi.kakao.com/v2/local/search/keyword.json';
+
+    try {
+      const upstream = await fetch(`${endpoint}?${params.toString()}`, {
+        headers: {Authorization: `KakaoAK ${restKey}`},
+      });
+      if (!upstream.ok) {
+        res.status(502).json({
+          configured: true,
+          error: '카카오 로컬 검색 응답 오류가 발생했습니다.',
+          documents: [],
+        });
+        return;
+      }
+      const data = (await upstream.json()) as {documents?: unknown[]};
+      res.json({
+        configured: true,
+        documents: Array.isArray(data.documents) ? data.documents : [],
+      });
+    } catch (err) {
+      console.error('Kakao local search proxy failed:', err);
+      res.status(502).json({
+        configured: true,
+        error: '카카오 로컬 검색 요청에 실패했습니다.',
+        documents: [],
+      });
+    }
+  });
+
+  // Server-side Kakao Mobility car directions proxy (uses private KAKAO_REST_API_KEY)
+  app.get('/api/kakao/directions', async (req: Request, res: Response) => {
+    const restKey = (process.env.KAKAO_REST_API_KEY || '').trim();
+    if (!restKey) {
+      res.json({configured: false});
+      return;
+    }
+
+    const originLat = Number(req.query.originLat);
+    const originLng = Number(req.query.originLng);
+    const destLat = Number(req.query.destLat);
+    const destLng = Number(req.query.destLng);
+
+    const isValidCoord = (lat: number, lng: number) =>
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180;
+
+    if (!isValidCoord(originLat, originLng) || !isValidCoord(destLat, destLng)) {
+      res.status(400).json({error: '유효한 출발지 및 도착지 좌표가 필요합니다.'});
+      return;
+    }
+
+    const params = new URLSearchParams({
+      origin: `${originLng},${originLat}`,
+      destination: `${destLng},${destLat}`,
+      priority: 'RECOMMEND',
+    });
+
+    try {
+      const upstream = await fetch(
+        `https://apis-navi.kakaomobility.com/v1/directions?${params.toString()}`,
+        {
+          headers: {Authorization: `KakaoAK ${restKey}`},
+        }
+      );
+      if (!upstream.ok) {
+        res.status(502).json({
+          configured: true,
+          error: '카카오내비 경로를 조회하지 못했습니다.',
+        });
+        return;
+      }
+
+      const payload = (await upstream.json()) as {
+        routes?: Array<{
+          result_code?: number;
+          summary?: {distance?: number; duration?: number};
+          sections?: Array<{
+            roads?: Array<{vertexes?: number[]}>;
+          }>;
+        }>;
+      };
+
+      const route = payload.routes?.[0];
+      if (!route || route.result_code !== 0 || !route.summary) {
+        res.json({configured: true, found: false});
+        return;
+      }
+
+      const pathPts: Array<{lat: number; lng: number}> = [];
+      for (const section of route.sections ?? []) {
+        for (const road of section.roads ?? []) {
+          const verts = road.vertexes ?? [];
+          for (let i = 0; i + 1 < verts.length; i += 2) {
+            const lng = verts[i];
+            const lat = verts[i + 1];
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              pathPts.push({lat, lng});
+            }
+          }
+        }
+      }
+
+      res.json({
+        configured: true,
+        found: true,
+        distanceMeters: route.summary.distance ?? 0,
+        durationSeconds: route.summary.duration ?? 0,
+        path: pathPts,
+      });
+    } catch (err) {
+      console.error('Kakao Mobility directions proxy failed:', err);
+      res.status(502).json({
+        configured: true,
+        error: '카카오내비 경로 요청 중 오류가 발생했습니다.',
+      });
+    }
   });
 
   app.get('/api/apartments/basic', async (req: Request, res: Response) => {
@@ -149,7 +344,7 @@ async function startServer() {
     }
   });
 
-  // Match Google Maps Places against MOLIT real transactions + basic info
+  // Match Kakao Local Places against MOLIT real transactions + basic info
   app.post('/api/apartments/match', async (req: Request, res: Response) => {
     const body = req.body as {
       lawdCodes?: unknown;
