@@ -159,8 +159,10 @@ export function getStressDsrAddRatePct(profile: UserFinanceProfile): number {
  * 사용자 금융 프로필 기반 매매 + 전세 최대 가용 예산 산출
  */
 export function calculateUserBudget(profile: UserFinanceProfile): BudgetResult {
-  // DSR 40% 기준 연/월 원리금 상환 한도
-  const annualDsrLimitMan = profile.annualIncomeMan * 0.4;
+  // 사용자 설정 DSR 비율 기준 연/월 원리금 상환 한도 (기본 40%)
+  const dsrRatio =
+    Math.min(100, Math.max(0, profile.dsrLimitPct ?? 40)) / 100;
+  const annualDsrLimitMan = profile.annualIncomeMan * dsrRatio;
   const monthlyDsrCapacityMan = Math.max(
     0,
     annualDsrLimitMan / 12 - profile.existingDebtMonthlyMan
@@ -305,11 +307,17 @@ export function evaluateComplexAffordability(
   );
   const buyMonthlyLoanMan = buyLoanBreakdown.monthlyPaymentMan;
   const buyMonthlyTotalMan = buyMonthlyLoanMan + effectiveMaintenanceMan;
-  const monthlyIncomeMan = Math.max(1, profile.annualIncomeMan / 12);
-  const buyDsrPct = Math.round(
-    ((buyMonthlyLoanMan + profile.existingDebtMonthlyMan) / monthlyIncomeMan) *
-      100
-  );
+  const monthlyIncomeMan = profile.annualIncomeMan / 12;
+  const buyDsrPct =
+    monthlyIncomeMan <= 0
+      ? buyMonthlyLoanMan + profile.existingDebtMonthlyMan > 0
+        ? 999
+        : 0
+      : Math.round(
+          ((buyMonthlyLoanMan + profile.existingDebtMonthlyMan) /
+            monthlyIncomeMan) *
+            100
+        );
 
   const buyFitsBudget = effectiveSaleMan <= budget.maxBuyPriceMan;
   const buyShortfallMan = Math.max(0, effectiveSaleMan - budget.maxBuyPriceMan);

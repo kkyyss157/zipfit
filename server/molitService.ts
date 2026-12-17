@@ -24,9 +24,13 @@ interface CacheEntry<T> {
   data: T;
 }
 
-const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHE_ENTRIES = 400;
 const TRADE_RENT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const BASIC_INFO_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function sanitizeErrorMessage(raw: string): string {
+  return raw.replace(/serviceKey=[^&\s]+/gi, 'serviceKey=[REDACTED]');
+}
 
 const responseCache = new Map<string, CacheEntry<unknown>>();
 
@@ -390,7 +394,7 @@ export async function getDistrictDealSummaries(
   const tradePromises = keys.hasTradeKey
     ? months.map((ym) =>
         fetchTradeForMonth(lawdCd, ym, keys.tradeKey).catch((e: Error) => {
-          errors.push(`매매(${ym}): ${e.message}`);
+          errors.push(`매매(${ym}): ${sanitizeErrorMessage(e.message)}`);
           return [] as RawTradeRecord[];
         })
       )
@@ -399,7 +403,7 @@ export async function getDistrictDealSummaries(
   const rentPromises = keys.hasRentKey
     ? months.map((ym) =>
         fetchRentForMonth(lawdCd, ym, keys.rentKey).catch((e: Error) => {
-          errors.push(`전월세(${ym}): ${e.message}`);
+          errors.push(`전월세(${ym}): ${sanitizeErrorMessage(e.message)}`);
           return [] as RawRentRecord[];
         })
       )
@@ -751,7 +755,7 @@ export async function matchPlacesWithMolit(
                   '단지목록 API(공동주택 단지 목록제공 서비스) 활용신청이 필요하여 세대수·주차대수는 추정치를 사용합니다.'
                 );
               } else {
-                allErrors.push(`단지목록(${cd}): ${e.message}`);
+                allErrors.push(`단지목록(${cd}): ${sanitizeErrorMessage(e.message)}`);
               }
               return [] as AptListEntry[];
             })
@@ -924,14 +928,17 @@ export async function probeAptBasicPipeline(lawdCd: string) {
       kaptCode,
       kaptName,
       basisConnected: Boolean(basisV6 || basisV5),
-      basisError: basisV6 || basisV5 ? null : basisV6Error ?? basisV5Error,
+      basisError:
+        basisV6 || basisV5
+          ? null
+          : sanitizeErrorMessage(basisV6Error ?? basisV5Error ?? ''),
       detailConnected: Boolean(detailV6),
-      detailError: detailV6 ? null : detailV6Error,
+      detailError: detailV6 ? null : sanitizeErrorMessage(detailV6Error ?? ''),
     };
   } catch (e) {
     return {
       configured: true,
-      error: e instanceof Error ? e.message : String(e),
+      error: sanitizeErrorMessage(e instanceof Error ? e.message : String(e)),
     };
   }
 }

@@ -273,22 +273,26 @@ export function SimpleCalculatorPopover({
     <div
       role="dialog"
       aria-label="간편 표준 계산기"
-      className="fixed top-16 right-4 z-50 w-[320px] bg-slate-100 border border-slate-300 rounded-xl shadow-2xl overflow-hidden select-none"
+      className="fixed top-28 right-4 z-50 w-[320px] bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden select-none"
     >
       {/* Window Title Bar */}
-      <div className="px-3 py-2 bg-slate-100 flex items-center justify-between border-b border-slate-200/80">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-          <Calculator className="w-3.5 h-3.5 text-blue-700" />
+      <div className="px-3 py-2 bg-slate-100 dark:bg-slate-900 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+          <Calculator className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
           <span>계산기</span>
-          <span className="text-[11px] font-bold text-slate-900 ml-1">표준</span>
+          <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 ml-1">
+            표준
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowHistory((v) => !v)}
             title="계산 기록"
-            className={`p-1.5 rounded hover:bg-slate-200 cursor-pointer ${
-              showHistory ? 'bg-slate-200 text-blue-700' : 'text-slate-600'
+            className={`p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer ${
+              showHistory
+                ? 'bg-slate-200 dark:bg-slate-800 text-blue-700 dark:text-blue-400'
+                : 'text-slate-600 dark:text-slate-400'
             }`}
           >
             <History className="w-3.5 h-3.5" />
@@ -297,7 +301,7 @@ export function SimpleCalculatorPopover({
             type="button"
             onClick={onClose}
             aria-label="계산기 닫기"
-            className="p-1.5 rounded hover:bg-red-100 hover:text-red-600 text-slate-600 cursor-pointer"
+            className="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-950/60 hover:text-red-600 dark:hover:text-red-400 text-slate-600 dark:text-slate-400 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -305,12 +309,12 @@ export function SimpleCalculatorPopover({
       </div>
 
       {/* Display */}
-      <div className="px-4 pt-3 pb-2 bg-slate-100 text-right">
-        <div className="h-4 text-[11px] text-slate-500 truncate tabular-nums">
+      <div className="px-4 pt-3 pb-2 bg-slate-100 dark:bg-slate-900 text-right">
+        <div className="h-4 text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
           {expression || '\u00A0'}
         </div>
         <div
-          className={`font-semibold text-slate-900 tabular-nums truncate mt-1 ${
+          className={`font-semibold text-slate-900 dark:text-slate-50 tabular-nums truncate mt-1 ${
             formattedDisplay.length > 13
               ? 'text-2xl'
               : formattedDisplay.length > 10
@@ -328,7 +332,7 @@ export function SimpleCalculatorPopover({
           type="button"
           disabled={memory === null}
           onClick={() => setMemory(null)}
-          className="py-1 rounded hover:bg-slate-200 disabled:text-slate-400 text-slate-700 cursor-pointer"
+          className="py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 text-slate-700 dark:text-slate-300 cursor-pointer"
         >
           MC
         </button>
@@ -341,7 +345,7 @@ export function SimpleCalculatorPopover({
               setWaitingForOperand(true);
             }
           }}
-          className="py-1 rounded hover:bg-slate-200 disabled:text-slate-400 text-slate-700 cursor-pointer"
+          className="py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 text-slate-700 dark:text-slate-300 cursor-pointer"
         >
           MR
         </button>
@@ -353,7 +357,7 @@ export function SimpleCalculatorPopover({
               setWaitingForOperand(true);
             }
           }}
-          className="py-1 rounded hover:bg-slate-200 text-slate-800 cursor-pointer"
+          className="py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
         >
           M+
         </button>
@@ -365,7 +369,7 @@ export function SimpleCalculatorPopover({
               setWaitingForOperand(true);
             }
           }}
-          className="py-1 rounded hover:bg-slate-200 text-slate-800 cursor-pointer"
+          className="py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
         >
           M-
         </button>
@@ -377,7 +381,7 @@ export function SimpleCalculatorPopover({
               setWaitingForOperand(true);
             }
           }}
-          className="py-1 rounded hover:bg-slate-200 text-slate-800 cursor-pointer"
+          className="py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
         >
           MS
         </button>
@@ -385,21 +389,21 @@ export function SimpleCalculatorPopover({
 
       {/* History Drawer or Keypad */}
       {showHistory ? (
-        <div className="h-[286px] bg-white border-t border-slate-200 p-3 overflow-y-auto space-y-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-700 pb-1 border-b border-slate-100">
+        <div className="h-[286px] bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 p-3 overflow-y-auto space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 pb-1 border-b border-slate-100 dark:border-slate-800">
             <span>최근 계산 기록</span>
             {history.length > 0 && (
               <button
                 type="button"
                 onClick={() => setHistory([])}
-                className="text-[11px] text-slate-500 hover:text-red-600 cursor-pointer"
+                className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
               >
                 기록 지우기
               </button>
             )}
           </div>
           {history.length === 0 ? (
-            <div className="py-16 text-center text-xs text-slate-400">
+            <div className="py-16 text-center text-xs text-slate-400 dark:text-slate-500">
               아직 기록이 없습니다
             </div>
           ) : (
@@ -412,12 +416,12 @@ export function SimpleCalculatorPopover({
                   setShowHistory(false);
                   setWaitingForOperand(true);
                 }}
-                className="w-full text-right p-2 rounded-lg hover:bg-slate-100 cursor-pointer"
+                className="w-full text-right p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
-                <div className="text-[11px] text-slate-500 tabular-nums">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {h.expression}
                 </div>
-                <div className="text-sm font-bold text-slate-900 tabular-nums">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {h.result}
                 </div>
               </button>
@@ -425,26 +429,26 @@ export function SimpleCalculatorPopover({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-1 p-1.5 bg-slate-100">
+        <div className="grid grid-cols-4 gap-1 p-1.5 bg-slate-100 dark:bg-slate-900">
           {/* Row 1 */}
           <button
             type="button"
             onClick={() => applyUnary('percent')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-sm text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             %
           </button>
           <button
             type="button"
             onClick={clearEntry}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-medium text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             CE
           </button>
           <button
             type="button"
             onClick={clearAll}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-medium text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             C
           </button>
@@ -452,7 +456,7 @@ export function SimpleCalculatorPopover({
             type="button"
             onClick={backspace}
             aria-label="지우기"
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-slate-800 flex items-center justify-center cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center cursor-pointer"
           >
             <Delete className="w-4 h-4" />
           </button>
@@ -461,28 +465,28 @@ export function SimpleCalculatorPopover({
           <button
             type="button"
             onClick={() => applyUnary('inv')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-xs text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             1/x
           </button>
           <button
             type="button"
             onClick={() => applyUnary('sq')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-xs text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             x²
           </button>
           <button
             type="button"
             onClick={() => applyUnary('sqrt')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-xs text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             ²√x
           </button>
           <button
             type="button"
             onClick={() => handleOperator('÷')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-base text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             ÷
           </button>
@@ -493,7 +497,7 @@ export function SimpleCalculatorPopover({
               key={d}
               type="button"
               onClick={() => inputDigit(d)}
-              className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-base font-semibold text-slate-900 cursor-pointer"
+              className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               {d}
             </button>
@@ -501,7 +505,7 @@ export function SimpleCalculatorPopover({
           <button
             type="button"
             onClick={() => handleOperator('×')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-base text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             ×
           </button>
@@ -512,7 +516,7 @@ export function SimpleCalculatorPopover({
               key={d}
               type="button"
               onClick={() => inputDigit(d)}
-              className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-base font-semibold text-slate-900 cursor-pointer"
+              className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               {d}
             </button>
@@ -520,7 +524,7 @@ export function SimpleCalculatorPopover({
           <button
             type="button"
             onClick={() => handleOperator('-')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-base text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             −
           </button>
@@ -531,7 +535,7 @@ export function SimpleCalculatorPopover({
               key={d}
               type="button"
               onClick={() => inputDigit(d)}
-              className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-base font-semibold text-slate-900 cursor-pointer"
+              className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
             >
               {d}
             </button>
@@ -539,7 +543,7 @@ export function SimpleCalculatorPopover({
           <button
             type="button"
             onClick={() => handleOperator('+')}
-            className="h-11 rounded-md bg-slate-50 hover:bg-slate-200/80 border border-slate-200/80 text-base text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-slate-50 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             +
           </button>
@@ -548,28 +552,28 @@ export function SimpleCalculatorPopover({
           <button
             type="button"
             onClick={() => applyUnary('neg')}
-            className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-sm font-medium text-slate-800 cursor-pointer"
+            className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
           >
             +/−
           </button>
           <button
             type="button"
             onClick={() => inputDigit('0')}
-            className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-base font-semibold text-slate-900 cursor-pointer"
+            className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
           >
             0
           </button>
           <button
             type="button"
             onClick={inputDot}
-            className="h-11 rounded-md bg-white hover:bg-slate-50 border border-slate-200/80 text-base font-bold text-slate-900 cursor-pointer"
+            className="h-11 rounded-md bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 text-base font-bold text-slate-900 dark:text-slate-100 cursor-pointer"
           >
             .
           </button>
           <button
             type="button"
             onClick={handleEquals}
-            className="h-11 rounded-md bg-blue-700 hover:bg-blue-800 text-base font-bold text-white cursor-pointer"
+            className="h-11 rounded-md bg-blue-700 dark:bg-blue-600 hover:bg-blue-800 dark:hover:bg-blue-500 text-base font-bold text-white cursor-pointer"
           >
             =
           </button>

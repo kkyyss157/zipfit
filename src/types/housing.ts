@@ -15,6 +15,8 @@ export interface UserFinanceProfile {
   annualIncomeMan: number;
   /** 기존 대출 월 원리금 상환액 (만원) */
   existingDebtMonthlyMan: number;
+  /** 적용 DSR 한도 비율 (%, 기본 40) */
+  dsrLimitPct?: number;
   /** 선택된 은행 프리셋 ID ('custom' 또는 BANK_RATE_PRESETS id) */
   selectedBankId?: string;
   /** 매매 주담대 예상 연금리 (%) */

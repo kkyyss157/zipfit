@@ -25,9 +25,10 @@ const DEFAULT_FINANCE_PROFILE: UserFinanceProfile = {
   cashMan: 30000, // 3억
   annualIncomeMan: 11000, // 부부 합산 1.1억
   existingDebtMonthlyMan: 40, // 기존 대출 월 40만
+  dsrLimitPct: 40,
   selectedBankId: 'kb',
-  mortgageRate: 3.75,
-  jeonseRate: 3.55,
+  mortgageRate: 4.35,
+  jeonseRate: 4.25,
   isFirstTimeBuyer: true,
   applyStressDsr: true,
   stressDsrStage: 'stage2',
@@ -49,6 +50,7 @@ const STORAGE_KEYS = {
   overrides: 'zipfit_complex_overrides_v1',
   checklists: 'zipfit_complex_checklists_v1',
   compareIds: 'zipfit_compare_ids_v1',
+  theme: 'zipfit_theme_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -63,6 +65,16 @@ function readStorage<T>(key: string, fallback: T): T {
 
 export default function App() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEYS.theme);
+      const initialDark = saved === 'dark';
+      document.documentElement.classList.toggle('dark', initialDark);
+      return initialDark;
+    } catch {
+      return false;
+    }
+  });
   const [activeTab, setActiveTab] = useState<ActiveTab>('map');
   const [isSimpleCalcOpen, setIsSimpleCalcOpen] = useState(false);
   const [dealMode, setDealMode] = useState<DealMode>('both');
@@ -98,6 +110,19 @@ export default function App() {
     window.addEventListener('gmp-quota-exceeded', handler);
     return () => window.removeEventListener('gmp-quota-exceeded', handler);
   }, []);
+
+  // Sync dark mode class on <html> and persist preference
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.theme,
+        isDarkMode ? 'dark' : 'light'
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [isDarkMode]);
 
   // Persist user preferences & checklists in localStorage
   useEffect(() => {
@@ -225,16 +250,16 @@ export default function App() {
       region="KR"
       libraries={['places', 'marker', 'routes']}
     >
-      <div className="h-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+      <div className="h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden transition-colors duration-200">
         {quotaExceeded && (
-          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
+          <div className="bg-amber-50 dark:bg-amber-950/80 border-b border-amber-200 dark:border-amber-800/80 text-amber-900 dark:text-amber-200 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
             <span>
               Google Maps Platform quota reached. If you are the app owner, visit{' '}
               <a
                 href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline font-semibold text-amber-950 hover:text-amber-800"
+                className="underline font-semibold text-amber-950 dark:text-amber-100 hover:text-amber-800 dark:hover:text-white"
               >
                 maps developer site
               </a>{' '}
@@ -250,6 +275,8 @@ export default function App() {
           onOpenConditionSetup={handleOpenConditionSetup}
           isSimpleCalcOpen={isSimpleCalcOpen}
           onToggleSimpleCalc={() => setIsSimpleCalcOpen((prev) => !prev)}
+          isDarkMode={isDarkMode}
+          onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
         />
 
         <SimpleCalculatorPopover
@@ -259,6 +286,7 @@ export default function App() {
 
         {activeTab === 'map' && (
           <MapWorkspace
+            isDarkMode={isDarkMode}
             dealMode={dealMode}
             onChangeDealMode={setDealMode}
             profile={profile}

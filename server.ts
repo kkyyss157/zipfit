@@ -15,7 +15,52 @@ const LAWD_CD_REGEX = /^\d{5}$/;
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({limit: '200kb'}));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'X-Robots-Tag',
+      'noindex, nofollow, noarchive, nosnippet, noimageindex'
+    );
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(self)'
+    );
+    next();
+  });
+
+  // Lightweight per-IP sliding-window rate limiter to protect MOLIT API quota
+  const RATE_WINDOW_MS = 60_000;
+  const RATE_MAX_REQUESTS = 60;
+  const MAX_TRACKED_IPS = 2000;
+  const apiRateBuckets = new Map<string, {count: number; resetAt: number}>();
+
+  app.use('/api', (req, res, next) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const existing = apiRateBuckets.get(clientIp);
+    if (!existing || now > existing.resetAt) {
+      if (apiRateBuckets.size >= MAX_TRACKED_IPS) {
+        const oldestKey = apiRateBuckets.keys().next().value;
+        if (oldestKey) apiRateBuckets.delete(oldestKey);
+      }
+      apiRateBuckets.set(clientIp, {count: 1, resetAt: now + RATE_WINDOW_MS});
+      next();
+      return;
+    }
+    if (existing.count >= RATE_MAX_REQUESTS) {
+      res.status(429).json({
+        error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.',
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  });
 
   // Health & key configuration status (never returns actual secret values)
   app.get('/api/apartments/status', (_req: Request, res: Response) => {
@@ -30,18 +75,27 @@ async function startServer() {
   });
 
   app.get('/api/apartments/basic', async (req: Request, res: Response) => {
-    const lawdCd = String(req.query.lawdCd || '11440').trim();
+    const lawdCd =
+      typeof req.query.lawdCd === 'string'
+        ? req.query.lawdCd.trim()
+        : '11440';
     if (!LAWD_CD_REGEX.test(lawdCd)) {
       res.status(400).json({error: '유효한 5자리 법정동 코드(lawdCd)가 필요합니다.'});
       return;
     }
-    const result = await probeAptBasicPipeline(lawdCd);
-    res.json(result);
+    try {
+      const result = await probeAptBasicPipeline(lawdCd);
+      res.json(result);
+    } catch (err) {
+      console.error('Failed to probe MOLIT basic pipeline:', err);
+      res.status(502).json({error: '단지 기본정보 상태를 확인하는 중 오류가 발생했습니다.'});
+    }
   });
 
   // Direct district query proxy: GET /api/apartments?lawdCd=11440&months=3
   app.get('/api/apartments', async (req: Request, res: Response) => {
-    const lawdCd = String(req.query.lawdCd || '').trim();
+    const lawdCd =
+      typeof req.query.lawdCd === 'string' ? req.query.lawdCd.trim() : '';
     const monthsRaw = Number(req.query.months ?? 3);
     const months =
       Number.isInteger(monthsRaw) && monthsRaw >= 1 && monthsRaw <= 6
@@ -99,7 +153,9 @@ async function startServer() {
     }
 
     const validCodes = body.lawdCodes
-      .map((c) => String(c).trim())
+      .slice(0, 10)
+      .filter((c): c is string => typeof c === 'string')
+      .map((c) => c.trim())
       .filter((c) => LAWD_CD_REGEX.test(c))
       .slice(0, 4);
 
@@ -112,14 +168,18 @@ async function startServer() {
 
     const validPlaces: PlaceMatchInput[] = body.places
       .slice(0, 30)
-      .map((p: unknown) => {
-        const obj = (p ?? {}) as Record<string, unknown>;
-        return {
-          id: String(obj.id || '').slice(0, 140),
-          name: String(obj.name || '').slice(0, 120),
-          address: String(obj.address || '').slice(0, 200),
-        };
-      })
+      .filter(
+        (p): p is Record<string, unknown> =>
+          typeof p === 'object' && p !== null && !Array.isArray(p)
+      )
+      .map((obj) => ({
+        id: typeof obj.id === 'string' ? obj.id.trim().slice(0, 140) : '',
+        name: typeof obj.name === 'string' ? obj.name.trim().slice(0, 120) : '',
+        address:
+          typeof obj.address === 'string'
+            ? obj.address.trim().slice(0, 200)
+            : '',
+      }))
       .filter((p) => p.id.length > 0 && p.name.length > 0);
 
     try {

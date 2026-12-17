@@ -163,20 +163,20 @@ function StationMarkerItem({
     station.category === 'bus'
       ? {
           badge: 'bg-emerald-600 text-white border-emerald-700',
-          idle: 'bg-white/95 text-slate-900 border-emerald-500',
+          idle: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-slate-100 border-emerald-500',
           tag: '버스',
           Icon: Bus,
         }
       : station.category === 'subway'
       ? {
           badge: 'bg-blue-600 text-white border-blue-700',
-          idle: 'bg-white/95 text-slate-900 border-blue-500',
+          idle: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-slate-100 border-blue-500',
           tag: '지하철',
           Icon: TrainFront,
         }
       : {
           badge: 'bg-violet-600 text-white border-violet-700',
-          idle: 'bg-white/95 text-slate-900 border-violet-500',
+          idle: 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-slate-100 border-violet-500',
           tag: '기차역',
           Icon: TrainTrack,
         };
@@ -208,13 +208,15 @@ function StationMarkerItem({
           </div>
           <div
             className={`mt-0.5 flex items-center gap-1.5 text-[10px] font-semibold ${
-              isFocused ? 'text-white/95' : 'text-slate-700'
+              isFocused ? 'text-white/95' : 'text-slate-700 dark:text-slate-300'
             }`}
           >
             {showWalk && (
               <span
                 className={`inline-flex items-center gap-0.5 ${
-                  isFocused ? 'text-emerald-100' : 'text-emerald-700'
+                  isFocused
+                    ? 'text-emerald-100'
+                    : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
                 <Footprints className="w-2.5 h-2.5" />
@@ -225,7 +227,9 @@ function StationMarkerItem({
             {showBike && (
               <span
                 className={`inline-flex items-center gap-0.5 ${
-                  isFocused ? 'text-amber-100' : 'text-orange-600'
+                  isFocused
+                    ? 'text-amber-100'
+                    : 'text-orange-600 dark:text-orange-400'
                 }`}
               >
                 <Bike className="w-2.5 h-2.5" />

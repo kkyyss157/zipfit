@@ -8,7 +8,11 @@ import {
   formatMonthlyMan,
   RepaymentMethod,
 } from '../utils/finance';
-import {BANK_RATE_PRESETS, findBankPresetById} from '../data/bankRates';
+import {
+  BANK_RATE_DISCLAIMER,
+  BANK_RATE_PRESETS,
+  findBankPresetById,
+} from '../data/bankRates';
 
 interface LoanCalculatorViewProps {
   profile: UserFinanceProfile;
@@ -118,15 +122,15 @@ export function LoanCalculatorView({
     : summary.yearlySchedule.slice(0, 10);
 
   return (
-    <div className="flex-1 overflow-y-auto bg-slate-50">
+    <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 transition-colors">
       <div className="max-w-6xl mx-auto px-4 lg:px-8 py-8 space-y-8">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
           <div className="space-y-1.5">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               대출 · 이자 상환 계산기
             </h1>
-            <p className="text-sm text-slate-600 max-w-2xl">
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
               원리금균등·원금균등·만기일시(전세) 방식과 거치기간, 은행별 금리(%)에 따른 월 납입액과 연차별 원금·이자 스케줄을 정밀 계산합니다.
             </p>
           </div>
@@ -134,21 +138,21 @@ export function LoanCalculatorView({
             <button
               type="button"
               onClick={() => handleLoadFromBudget('buy')}
-              className="px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 whitespace-nowrap cursor-pointer"
+              className="px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-950 whitespace-nowrap cursor-pointer"
             >
               내 매매 한도 불러오기 ({formatEok(budget.maxMortgageLoanMan, true)})
             </button>
             <button
               type="button"
               onClick={() => handleLoadFromBudget('jeonse')}
-              className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
+              className="px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-950 whitespace-nowrap cursor-pointer"
             >
               내 전세 한도 불러오기 ({formatEok(budget.maxJeonseLoanMan, true)})
             </button>
             <button
               type="button"
               onClick={onGoToBudget}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-lg hover:bg-slate-800 dark:hover:bg-blue-500 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               예산·DSR 계산기
               <ArrowRight className="w-3.5 h-3.5" />
@@ -159,13 +163,13 @@ export function LoanCalculatorView({
         {/* Calculator Input + Summary Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Inputs */}
-          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <section className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Calculator className="w-4 h-4 text-blue-600" />
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                <Calculator className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 01. 대출 조건 입력
               </div>
-              <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-md text-xs">
+              <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -174,8 +178,8 @@ export function LoanCalculatorView({
                   }}
                   className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
                     rateTypeForPreset === 'buy'
-                      ? 'bg-white text-blue-700 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-400 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   매매 주담대
@@ -188,8 +192,8 @@ export function LoanCalculatorView({
                   }}
                   className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
                     rateTypeForPreset === 'jeonse'
-                      ? 'bg-white text-emerald-700 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   전세 대출
@@ -200,8 +204,8 @@ export function LoanCalculatorView({
             {/* Principal */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-700">대출 원금</span>
-                <span className="font-mono-num font-bold text-blue-700">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">대출 원금</span>
+                <span className="font-mono-num font-bold text-blue-700 dark:text-blue-400">
                   {formatEok(principalMan)}
                 </span>
               </div>
@@ -224,15 +228,15 @@ export function LoanCalculatorView({
                   onChange={(e) =>
                     setPrincipalMan(Math.max(0, Number(e.target.value) || 0))
                   }
-                  className="flex-1 px-3 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                  className="flex-1 px-3 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                 />
-                <span className="text-xs text-slate-500">만원</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">만원</span>
               </div>
             </div>
 
             {/* Repayment Method */}
             <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 상환 방식
               </span>
               <div className="grid grid-cols-3 gap-2">
@@ -249,12 +253,12 @@ export function LoanCalculatorView({
                     onClick={() => setMethod(m.id)}
                     className={`p-2.5 rounded-lg border text-left cursor-pointer transition-colors ${
                       method === m.id
-                        ? 'border-blue-600 bg-blue-50/50 text-blue-800'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     <div className="text-xs font-bold">{m.label}</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {m.desc}
                     </div>
                   </button>
@@ -264,14 +268,17 @@ export function LoanCalculatorView({
 
             {/* Bank Preset + Rate */}
             <div className="space-y-2.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-700">
+              <label className="block space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   은행별 참고 금리 불러오기
                 </span>
+                <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 rounded-md px-2.5 py-1.5 leading-snug">
+                  {BANK_RATE_DISCLAIMER}
+                </p>
                 <select
                   value={selectedBankId}
                   onChange={(e) => handlePickBank(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                  className="w-full px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
                 >
                   <option value="custom">직접 금리 입력</option>
                   {BANK_RATE_PRESETS.map((b) => (
@@ -287,7 +294,7 @@ export function LoanCalculatorView({
 
               <div className="grid grid-cols-3 gap-2.5">
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     연 금리 (%)
                   </span>
                   <input
@@ -302,12 +309,12 @@ export function LoanCalculatorView({
                         Math.max(0.1, Number(e.target.value) || 3.5)
                       );
                     }}
-                    className="w-full px-2.5 py-2 text-xs font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                    className="w-full px-2.5 py-2 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     대출 기간 (년)
                   </span>
                   <input
@@ -321,19 +328,19 @@ export function LoanCalculatorView({
                         Math.min(40, Math.max(1, Number(e.target.value) || 30))
                       )
                     }
-                    className="w-full px-2.5 py-2 text-xs font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                    className="w-full px-2.5 py-2 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     거치기간 (년)
                   </span>
                   <select
                     disabled={method === 'bullet'}
                     value={method === 'bullet' ? 0 : graceYears}
                     onChange={(e) => setGraceYears(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 text-xs font-mono-num border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:border-blue-600"
+                    className="w-full px-2.5 py-2 text-xs font-mono-num text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 disabled:bg-slate-100 dark:disabled:bg-slate-800/40 disabled:text-slate-400 dark:disabled:text-slate-600 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                   >
                     <option value={0}>없음</option>
                     <option value={1}>1년</option>
@@ -347,7 +354,7 @@ export function LoanCalculatorView({
             <button
               type="button"
               onClick={handleApplyRateToApp}
-              className="w-full py-2.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer"
+              className="w-full py-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-950 transition-colors cursor-pointer"
             >
               현재 입력 금리({annualRatePct.toFixed(2)}%)를 지도·예산 프로필에 반영하기
             </button>
@@ -357,59 +364,59 @@ export function LoanCalculatorView({
           <section className="lg:col-span-7 space-y-5">
             {/* Primary KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
-                <div className="text-xs font-semibold text-slate-500">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   첫 달 납입액
                 </div>
-                <div className="text-2xl font-bold text-blue-600 tabular-nums">
+                <div className="text-2xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                   {formatMonthlyMan(summary.firstMonthPaymentMan)}
                 </div>
-                <div className="text-[11px] text-slate-600 tabular-nums space-y-0.5 pt-1 border-t border-slate-100">
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex justify-between">
                     <span>이자</span>
-                    <strong className="text-amber-700">
+                    <strong className="text-amber-700 dark:text-amber-400">
                       {formatMonthlyMan(summary.firstMonthInterestMan)}
                     </strong>
                   </div>
                   <div className="flex justify-between">
                     <span>원금</span>
-                    <strong>
+                    <strong className="text-slate-900 dark:text-slate-100">
                       {formatMonthlyMan(summary.firstMonthPrincipalMan)}
                     </strong>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
-                <div className="text-xs font-semibold text-slate-500">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   총 납입 이자 ({years}년)
                 </div>
-                <div className="text-2xl font-bold text-amber-700 tabular-nums">
+                <div className="text-2xl font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                   {formatEok(summary.totalInterestMan)}
                 </div>
-                <div className="text-[11px] text-slate-600 tabular-nums space-y-0.5 pt-1 border-t border-slate-100">
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex justify-between">
                     <span>원금 대비 이자율</span>
-                    <strong>{interestToPrincipalPct}%</strong>
+                    <strong className="text-slate-900 dark:text-slate-100">{interestToPrincipalPct}%</strong>
                   </div>
                   <div className="flex justify-between">
                     <span>원금+이자 총합</span>
-                    <strong>{formatEok(summary.totalRepaymentMan, true)}</strong>
+                    <strong className="text-slate-900 dark:text-slate-100">{formatEok(summary.totalRepaymentMan, true)}</strong>
                   </div>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
-                <div className="text-xs font-semibold text-slate-500">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   평균 · 마지막 달 납입
                 </div>
-                <div className="text-2xl font-bold text-slate-900 tabular-nums">
+                <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                   {formatMonthlyMan(summary.averageMonthPaymentMan)}
                 </div>
-                <div className="text-[11px] text-slate-600 tabular-nums space-y-0.5 pt-1 border-t border-slate-100">
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums space-y-0.5 pt-1 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex justify-between">
                     <span>마지막 달</span>
-                    <strong>
+                    <strong className="text-slate-900 dark:text-slate-100">
                       {method === 'bullet'
                         ? formatEok(summary.lastMonthPaymentMan, true)
                         : formatMonthlyMan(summary.lastMonthPaymentMan)}
@@ -417,42 +424,44 @@ export function LoanCalculatorView({
                   </div>
                   <div className="flex justify-between">
                     <span>적용 금리</span>
-                    <strong>연 {annualRatePct.toFixed(2)}%</strong>
+                    <strong className="text-slate-900 dark:text-slate-100">연 {annualRatePct.toFixed(2)}%</strong>
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Rate Sensitivity Table */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Percent className="w-4 h-4 text-blue-600" />
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <Percent className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   02. 금리 변동 민감도 (-0.5%p ~ +1.0%p)
                 </div>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {formatEok(principalMan)} · {years}년 기준
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+              <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800">
                 {sensitivityRows.map((row) => (
                   <div
                     key={row.offset}
                     className={`p-4 space-y-1 text-xs ${
-                      row.offset === 0 ? 'bg-blue-50/40' : 'bg-white'
+                      row.offset === 0
+                        ? 'bg-blue-50/40 dark:bg-blue-950/40'
+                        : 'bg-white dark:bg-slate-900'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900 font-mono-num">
+                      <span className="font-bold text-slate-900 dark:text-slate-100 font-mono-num">
                         연 {row.rate.toFixed(2)}%
                       </span>
                       <span
                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                           row.offset < 0
-                            ? 'bg-emerald-50 text-emerald-700'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                             : row.offset === 0
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'bg-amber-50 text-amber-700'
+                            ? 'bg-blue-100 dark:bg-blue-900/70 text-blue-700 dark:text-blue-300'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                         }`}
                       >
                         {row.offset === 0
@@ -462,13 +471,13 @@ export function LoanCalculatorView({
                           : `${row.offset.toFixed(1)}%p`}
                       </span>
                     </div>
-                    <div className="text-sm font-bold text-slate-900 tabular-nums pt-1">
+                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums pt-1">
                       월 {formatMonthlyMan(row.firstMonthPaymentMan)}
                     </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       첫 달 이자 {formatMonthlyMan(row.firstMonthInterestMan)}
                     </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                       총 이자 {formatEok(row.totalInterestMan, true)}
                     </div>
                   </div>
@@ -477,17 +486,20 @@ export function LoanCalculatorView({
             </div>
 
             {/* Bank Rates Snapshot for current principal */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <TrendingUp className="w-4 h-4 text-blue-600" />
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <TrendingUp className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   03. 동일 대출금({formatEok(principalMan)}) 은행별 이자 비교
                 </div>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {rateTypeForPreset === 'buy' ? '매매 주담대 기준' : '전세대출 기준'}
                 </span>
               </div>
-              <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+              <div className="px-5 py-2 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-[11px] font-medium text-amber-900 dark:text-amber-300">
+                ※ {BANK_RATE_DISCLAIMER}
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
                 {bankSimulations.map((row) => {
                   const rate =
                     rateTypeForPreset === 'buy'
@@ -507,22 +519,22 @@ export function LoanCalculatorView({
                     <div
                       key={row.bank.id}
                       className={`px-5 py-2.5 flex items-center justify-between gap-3 text-xs ${
-                        isActive ? 'bg-blue-50/40' : ''
+                        isActive ? 'bg-blue-50/40 dark:bg-blue-950/40' : ''
                       }`}
                     >
                       <div className="min-w-0">
-                        <span className="font-bold text-slate-900">
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
                           {row.bank.bankName}
                         </span>
-                        <span className="ml-2 font-mono-num font-bold text-blue-700">
+                        <span className="ml-2 font-mono-num font-bold text-blue-700 dark:text-blue-400">
                           연 {rate.toFixed(2)}%
                         </span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                        <span className="text-slate-600 hidden sm:inline">
+                        <span className="text-slate-600 dark:text-slate-400 hidden sm:inline">
                           {extraText}
                         </span>
-                        <span className="font-semibold text-amber-700">
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">
                           첫 달 이자 {formatMonthlyMan(monthlyInt)}
                         </span>
                         <button
@@ -531,7 +543,7 @@ export function LoanCalculatorView({
                           className={`px-2.5 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
                             isActive
                               ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                           }`}
                         >
                           {isActive ? '선택됨' : '적용'}
@@ -546,13 +558,13 @@ export function LoanCalculatorView({
         </div>
 
         {/* Yearly Amortization Schedule */}
-        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 04. 연차별 원금 · 이자 상환 스케줄
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 매년 납입하는 원금·이자 비중과 남은 대출 잔액 추이를 확인하세요.
               </p>
             </div>
@@ -560,7 +572,7 @@ export function LoanCalculatorView({
               <button
                 type="button"
                 onClick={() => setShowAllYears((v) => !v)}
-                className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 cursor-pointer shrink-0"
+                className="px-3 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-950 cursor-pointer shrink-0"
               >
                 {showAllYears
                   ? '10년차까지만 보기'
@@ -572,7 +584,7 @@ export function LoanCalculatorView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[640px] text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4 font-semibold">연차</th>
                   <th className="py-3 px-4 font-semibold">연간 원금 상환</th>
                   <th className="py-3 px-4 font-semibold">연간 이자 납입</th>
@@ -580,22 +592,22 @@ export function LoanCalculatorView({
                   <th className="py-3 px-4 font-semibold">연말 대출 잔액</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
                 {displayedSchedule.map((row) => (
-                  <tr key={row.year} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-4 font-bold text-slate-900">
+                  <tr key={row.year} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <td className="py-2.5 px-4 font-bold text-slate-900 dark:text-slate-100">
                       {row.year}년차
                     </td>
-                    <td className="py-2.5 px-4 text-slate-800">
+                    <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200">
                       {formatMonthlyMan(row.principalPaidMan)}
                     </td>
-                    <td className="py-2.5 px-4 font-semibold text-amber-700">
+                    <td className="py-2.5 px-4 font-semibold text-amber-700 dark:text-amber-400">
                       {formatMonthlyMan(row.interestPaidMan)}
                     </td>
-                    <td className="py-2.5 px-4 font-semibold text-blue-700">
+                    <td className="py-2.5 px-4 font-semibold text-blue-700 dark:text-blue-400">
                       {formatMonthlyMan(row.totalPaidMan)}
                     </td>
-                    <td className="py-2.5 px-4 text-slate-600">
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">
                       {row.endingBalanceMan > 0
                         ? formatEok(row.endingBalanceMan)
                         : '완납 (0원)'}

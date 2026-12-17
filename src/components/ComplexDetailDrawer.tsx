@@ -33,7 +33,10 @@ import {
 import {evaluateComplexRisk} from '../utils/risk';
 import {estimateTransitMinutes} from '../utils/commute';
 import {RouteOverlayState} from '../hooks/useRouteCalculator';
-import {findBankPresetById} from '../data/bankRates';
+import {
+  BANK_RATE_DISCLAIMER,
+  findBankPresetById,
+} from '../data/bankRates';
 import {
   getVisibleTransitLegs,
   isStationWithinTransitLimit,
@@ -73,7 +76,7 @@ interface ComplexDetailDrawerProps {
 function SafetyBadge({level, label}: {level: SafetyLevel; label: string}) {
   if (level === 'safe') {
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
         <CheckCircle2 className="w-3.5 h-3.5" />
         {label}
       </span>
@@ -81,14 +84,14 @@ function SafetyBadge({level, label}: {level: SafetyLevel; label: string}) {
   }
   if (level === 'caution') {
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+      <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
         <AlertTriangle className="w-3.5 h-3.5" />
         {label}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
+    <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800/70 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
       <ShieldAlert className="w-3.5 h-3.5" />
       {label}
     </span>
@@ -159,15 +162,15 @@ export function ComplexDetailDrawer({
   );
 
   return (
-    <aside className="fixed inset-x-0 top-14 bottom-0 lg:static lg:inset-auto w-full lg:w-[420px] bg-white lg:border-l border-slate-200 flex flex-col lg:h-full overflow-hidden shrink-0 z-30 lg:z-20">
+    <aside className="absolute inset-0 lg:static lg:inset-auto w-full lg:w-[420px] bg-white dark:bg-slate-900 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col lg:h-full overflow-hidden shrink-0 z-30 lg:z-20">
       {/* Header */}
-      <div className="p-4 border-b border-slate-200 space-y-2.5 shrink-0">
+      <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900 truncate">
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
               {complex.name}
             </h2>
-            <p className="text-xs text-slate-500 truncate mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
               {complex.address}
             </p>
           </div>
@@ -175,14 +178,14 @@ export function ComplexDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="상세 패널 닫기"
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 text-xs text-slate-600 tabular-nums">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
             <span>전용 {complex.areaSqm}㎡ ({complex.areaPyeong}평형)</span>
             <span aria-hidden="true">·</span>
             <span>{complex.builtYear}년식</span>
@@ -191,7 +194,7 @@ export function ComplexDetailDrawer({
             {complex.googleRating && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-0.5 text-slate-700 font-medium">
+                <span className="inline-flex items-center gap-0.5 text-slate-700 dark:text-slate-300 font-medium">
                   <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
                   {complex.googleRating.toFixed(1)}
                 </span>
@@ -206,7 +209,7 @@ export function ComplexDetailDrawer({
               level={risk.level}
               label={`안전도 ${risk.levelLabel} (${risk.score}점)`}
             />
-            <span className="text-xs font-medium text-slate-600 tabular-nums">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400 tabular-nums">
               전세가율 {risk.jeonseRatioPct}%
             </span>
           </div>
@@ -217,7 +220,7 @@ export function ComplexDetailDrawer({
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
               isCompared
                 ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
             }`}
           >
             {isCompared ? (
@@ -236,7 +239,7 @@ export function ComplexDetailDrawer({
       </div>
 
       {/* Sub-navigation tabs */}
-      <div className="px-4 pt-2 border-b border-slate-200 flex items-center gap-4 shrink-0 bg-slate-50">
+      <div className="px-4 pt-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-4 shrink-0 bg-slate-50 dark:bg-slate-900/60">
         {[
           {id: 'finance' as const, label: '매매·전세 자금 & 통근'},
           {id: 'risk' as const, label: '안전도·리스크 진단'},
@@ -248,8 +251,8 @@ export function ComplexDetailDrawer({
             onClick={() => setDetailTab(tab.id)}
             className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               detailTab === tab.id
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
             {tab.label}
@@ -262,16 +265,16 @@ export function ComplexDetailDrawer({
         {detailTab === 'finance' && (
           <>
             {/* Actual asking price / override editor */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+            <div className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold text-slate-800">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     {complex.dataSource === 'molit'
                       ? '국토부 실거래 기준 (직접 조정 가능)'
                       : '모의 시세 기준 (직접 조정 가능)'}
                   </span>
                   {complex.dataSource === 'molit' && (
-                    <p className="text-[11px] text-emerald-700 mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
                       {complex.matchedMolitName} · 최근 매매{' '}
                       {complex.latestSaleDate ?? '-'} ({complex.saleCount ?? 0}건) ·
                       전세 {complex.latestJeonseDate ?? '-'} ({complex.jeonseCount ?? 0}건)
@@ -282,7 +285,7 @@ export function ComplexDetailDrawer({
                   <button
                     type="button"
                     onClick={() => onUpdateOverride(complex.id, undefined)}
-                    className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="text-xs text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     초기값
@@ -291,7 +294,9 @@ export function ComplexDetailDrawer({
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block">
-                  <span className="text-[11px] text-slate-500">매매가 (만원)</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    매매가 (만원)
+                  </span>
                   <input
                     type="number"
                     step={500}
@@ -303,11 +308,13 @@ export function ComplexDetailDrawer({
                         salePriceMan: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono-num bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-600"
+                    className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono-num bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                   />
                 </label>
                 <label className="block">
-                  <span className="text-[11px] text-slate-500">전세가 (만원)</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    전세가 (만원)
+                  </span>
                   <input
                     type="number"
                     step={500}
@@ -319,7 +326,7 @@ export function ComplexDetailDrawer({
                         jeonsePriceMan: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono-num bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-600"
+                    className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono-num bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                   />
                 </label>
               </div>
@@ -327,20 +334,22 @@ export function ComplexDetailDrawer({
 
             {/* Buy vs Jeonse Side-by-Side Comparison */}
             <div className="space-y-2.5">
-              <h3 className="text-xs font-bold text-slate-900">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 01. 내 자금 기준 매매 vs 전세 시뮬레이션
               </h3>
 
               <div className="grid grid-cols-2 gap-3">
                 {/* Buy Card */}
-                <div className="p-3 border border-slate-200 rounded-lg space-y-2">
+                <div className="p-3 border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/40 rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">매매 시</span>
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      매매 시
+                    </span>
                     <span
                       className={`text-[11px] font-semibold ${
                         afford.buyFitsBudget
-                          ? 'text-emerald-700'
-                          : 'text-red-600'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
                       }`}
                     >
                       {afford.buyFitsBudget
@@ -348,52 +357,54 @@ export function ComplexDetailDrawer({
                         : `${formatEok(afford.buyShortfallMan, true)} 초과`}
                     </span>
                   </div>
-                  <div className="text-base font-bold text-slate-900 tabular-nums">
+                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     {formatEok(afford.effectiveSaleMan)}
                   </div>
-                  <dl className="space-y-1 text-xs border-t border-slate-100 pt-2">
+                  <dl className="space-y-1 text-xs border-t border-slate-100 dark:border-slate-700/80 pt-2">
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">필요 주담대</dt>
-                      <dd className="font-medium text-slate-800 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">필요 주담대</dt>
+                      <dd className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
                         {formatEok(afford.buyNeededLoanMan, true)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">취득세·부대비</dt>
-                      <dd className="font-medium text-slate-800 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">취득세·부대비</dt>
+                      <dd className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
                         {formatEok(afford.buyClosingCostMan)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">예상 DSR</dt>
+                      <dt className="text-slate-500 dark:text-slate-400">예상 DSR</dt>
                       <dd
                         className={`font-semibold tabular-nums ${
                           afford.buyDsrPct > 40
-                            ? 'text-red-600'
-                            : 'text-slate-900'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-slate-900 dark:text-slate-100'
                         }`}
                       >
                         {afford.buyDsrPct}%
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">
+                      <dt className="text-slate-500 dark:text-slate-400">
                         첫 달 이자 ({profile.mortgageRate.toFixed(2)}%)
                       </dt>
-                      <dd className="font-semibold text-amber-700 tabular-nums">
+                      <dd className="font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
                         {formatMonthlyMan(afford.buyMonthlyInterestMan)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">원금 상환 / 관리비</dt>
-                      <dd className="font-medium text-slate-700 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">원금 상환 / 관리비</dt>
+                      <dd className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                         {formatMonthlyMan(afford.buyMonthlyPrincipalMan)} /{' '}
                         {formatMonthlyMan(afford.effectiveMaintenanceMan)}
                       </dd>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-slate-100">
-                      <dt className="font-semibold text-slate-700">월 실주거비</dt>
-                      <dd className="font-bold text-blue-600 tabular-nums">
+                    <div className="flex justify-between pt-1 border-t border-slate-100 dark:border-slate-700/80">
+                      <dt className="font-semibold text-slate-700 dark:text-slate-300">
+                        월 실주거비
+                      </dt>
+                      <dd className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                         {formatMonthlyMan(afford.buyMonthlyTotalMan)}
                       </dd>
                     </div>
@@ -401,14 +412,16 @@ export function ComplexDetailDrawer({
                 </div>
 
                 {/* Jeonse Card */}
-                <div className="p-3 border border-slate-200 rounded-lg space-y-2">
+                <div className="p-3 border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/40 rounded-lg space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">전세 시</span>
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      전세 시
+                    </span>
                     <span
                       className={`text-[11px] font-semibold ${
                         afford.jeonseFitsBudget
-                          ? 'text-emerald-700'
-                          : 'text-red-600'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
                       }`}
                     >
                       {afford.jeonseFitsBudget
@@ -416,40 +429,42 @@ export function ComplexDetailDrawer({
                         : `${formatEok(afford.jeonseShortfallMan, true)} 초과`}
                     </span>
                   </div>
-                  <div className="text-base font-bold text-slate-900 tabular-nums">
+                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                     {formatEok(afford.effectiveJeonseMan)}
                   </div>
-                  <dl className="space-y-1 text-xs border-t border-slate-100 pt-2">
+                  <dl className="space-y-1 text-xs border-t border-slate-100 dark:border-slate-700/80 pt-2">
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">필요 전세대출</dt>
-                      <dd className="font-medium text-slate-800 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">필요 전세대출</dt>
+                      <dd className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
                         {formatEok(afford.jeonseNeededLoanMan, true)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">매매-전세 갭</dt>
-                      <dd className="font-medium text-slate-800 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">매매-전세 갭</dt>
+                      <dd className="font-medium text-slate-800 dark:text-slate-200 tabular-nums">
                         {formatEok(afford.gapInvestmentMan, true)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">
+                      <dt className="text-slate-500 dark:text-slate-400">
                         월 이자 ({profile.jeonseRate.toFixed(2)}%)
                       </dt>
-                      <dd className="font-semibold text-amber-700 tabular-nums">
+                      <dd className="font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
                         {formatMonthlyMan(afford.jeonseMonthlyInterestMan)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-slate-500">연 이자 / 관리비</dt>
-                      <dd className="font-medium text-slate-700 tabular-nums">
+                      <dt className="text-slate-500 dark:text-slate-400">연 이자 / 관리비</dt>
+                      <dd className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                         {formatEok(afford.jeonseYearlyInterestMan, true)} /{' '}
                         {formatMonthlyMan(afford.effectiveMaintenanceMan)}
                       </dd>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-slate-100">
-                      <dt className="font-semibold text-slate-700">월 실주거비</dt>
-                      <dd className="font-bold text-emerald-700 tabular-nums">
+                    <div className="flex justify-between pt-1 border-t border-slate-100 dark:border-slate-700/80">
+                      <dt className="font-semibold text-slate-700 dark:text-slate-300">
+                        월 실주거비
+                      </dt>
+                      <dd className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {formatMonthlyMan(afford.jeonseMonthlyTotalMan)}
                       </dd>
                     </div>
@@ -457,9 +472,9 @@ export function ComplexDetailDrawer({
                 </div>
               </div>
 
-              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-200">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-800/70 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
                 현재 보유 현금({formatEok(profile.cashMan)}) 기준으로{' '}
-                <strong className="text-slate-900">
+                <strong className="text-slate-900 dark:text-slate-100">
                   {afford.buyFitsBudget && afford.jeonseFitsBudget
                     ? '매매와 전세 모두 진입 가능합니다.'
                     : afford.jeonseFitsBudget
@@ -467,7 +482,7 @@ export function ComplexDetailDrawer({
                     : '두 유형 모두 현재 예산 한도를 초과합니다.'}
                 </strong>{' '}
                 매매 시 전세 대비 월 현금흐름 부담이{' '}
-                <span className="font-semibold tabular-nums">
+                <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {formatMonthlyMan(
                     Math.max(0, afford.buyMonthlyTotalMan - afford.jeonseMonthlyTotalMan)
                   )}
@@ -476,26 +491,26 @@ export function ComplexDetailDrawer({
               </p>
 
               {/* Bank-by-bank Rate & Interest Comparison for this Complex */}
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                <div className="px-3 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold text-slate-900">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                       은행별 금리(%) · 이자납입 비교
                     </div>
-                    <div className="text-[10px] text-slate-500 tabular-nums">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
                       {bankCompareMode === 'buy'
                         ? `매매 대출 ${formatEok(afford.buyNeededLoanMan, true)} · ${profile.loanYears}년 기준`
                         : `전세 대출 ${formatEok(afford.jeonseNeededLoanMan, true)} 기준`}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-md">
+                  <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 dark:bg-slate-900 rounded-md">
                     <button
                       type="button"
                       onClick={() => setBankCompareMode('buy')}
                       className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
                         bankCompareMode === 'buy'
-                          ? 'bg-white text-blue-700 shadow-sm'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       매매
@@ -505,15 +520,18 @@ export function ComplexDetailDrawer({
                       onClick={() => setBankCompareMode('jeonse')}
                       className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
                         bankCompareMode === 'jeonse'
-                          ? 'bg-white text-emerald-700 shadow-sm'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       전세
                     </button>
                   </div>
                 </div>
-                <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200/80 dark:border-amber-800/60 text-[10px] font-medium text-amber-900 dark:text-amber-200 leading-snug">
+                  ※ {BANK_RATE_DISCLAIMER}
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
                   {bankComparisons.map((row) => {
                     const isApplied = activeBank?.id === row.bank.id;
                     const rate =
@@ -533,21 +551,23 @@ export function ComplexDetailDrawer({
                       <div
                         key={row.bank.id}
                         className={`px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                          isApplied ? 'bg-blue-50/50' : 'bg-white'
+                          isApplied
+                            ? 'bg-blue-50/50 dark:bg-blue-950/40'
+                            : 'bg-white dark:bg-slate-900'
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
                               {row.bank.shortName}
                             </span>
-                            <span className="font-mono-num text-[11px] font-bold text-blue-700">
+                            <span className="font-mono-num text-[11px] font-bold text-blue-700 dark:text-blue-400">
                               {rate.toFixed(2)}%
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-500 tabular-nums">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                             월 이자{' '}
-                            <strong className="text-amber-700">
+                            <strong className="text-amber-700 dark:text-amber-400">
                               {formatMonthlyMan(monthlyInterest)}
                             </strong>{' '}
                             · {secondaryInfo}
@@ -566,7 +586,7 @@ export function ComplexDetailDrawer({
                           className={`px-2 py-1 text-[11px] font-semibold rounded border shrink-0 cursor-pointer ${
                             isApplied
                               ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                           }`}
                         >
                           {isApplied ? '적용중' : '적용'}
@@ -580,29 +600,29 @@ export function ComplexDetailDrawer({
 
             {/* Commute Section */}
             <div className="space-y-2.5">
-              <h3 className="text-xs font-bold text-slate-900">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 02. 맞벌이 출퇴근 거리 및 실측 경로
               </h3>
               {!commute.workplace1 && !commute.workplace2 ? (
-                <div className="p-3 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg">
+                <div className="p-3 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg">
                   좌측 필터에서 직장 1(또는 배우자 직장)을 설정하면 예상 통근 시간과 Google Maps 실제 경로를 확인할 수 있습니다.
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
                   {commute.workplace1 && (
                     <div className="p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                           직장 1 · {commute.workplace1.label}
                         </div>
-                        <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                           대중교통 예상 약{' '}
                           <span
                             className={`font-semibold ${
                               wp1Min !== null &&
                               wp1Min <= commute.maxCommuteMinutes
-                                ? 'text-emerald-700'
-                                : 'text-red-600'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
                             }`}
                           >
                             {wp1Min}분
@@ -620,7 +640,7 @@ export function ComplexDetailDrawer({
                         className={`px-2.5 py-1.5 text-xs font-medium rounded border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                           activeRouteTarget === 'wp1'
                             ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                         }`}
                       >
                         <Navigation className="w-3 h-3" />
@@ -632,17 +652,17 @@ export function ComplexDetailDrawer({
                   {commute.enablePartner && commute.workplace2 && (
                     <div className="p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 truncate">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                           직장 2 · {commute.workplace2.label}
                         </div>
-                        <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                           대중교통 예상 약{' '}
                           <span
                             className={`font-semibold ${
                               wp2Min !== null &&
                               wp2Min <= commute.maxCommuteMinutes
-                                ? 'text-emerald-700'
-                                : 'text-red-600'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-red-600 dark:text-red-400'
                             }`}
                           >
                             {wp2Min}분
@@ -660,7 +680,7 @@ export function ComplexDetailDrawer({
                         className={`px-2.5 py-1.5 text-xs font-medium rounded border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                           activeRouteTarget === 'wp2'
                             ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                         }`}
                       >
                         <Navigation className="w-3 h-3" />
@@ -670,12 +690,12 @@ export function ComplexDetailDrawer({
                   )}
 
                   {activeRouteTarget && (
-                    <div className="p-3 bg-blue-50/70 space-y-2">
+                    <div className="p-3 bg-blue-50/70 dark:bg-blue-950/40 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-blue-900">
+                        <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
                           이동 수단 선택
                         </span>
-                        <div className="flex items-center gap-1 bg-white border border-blue-200 rounded p-0.5">
+                        <div className="flex items-center gap-1 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded p-0.5">
                           {(
                             [
                               {id: 'TRANSIT', label: '대중교통'},
@@ -691,7 +711,7 @@ export function ComplexDetailDrawer({
                               className={`px-2 py-0.5 text-[11px] font-semibold rounded cursor-pointer ${
                                 activeTravelMode === mode.id
                                   ? 'bg-blue-600 text-white'
-                                  : 'text-slate-600 hover:text-slate-900'
+                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                               }`}
                             >
                               {mode.label}
@@ -700,7 +720,7 @@ export function ComplexDetailDrawer({
                         </div>
                       </div>
                       {routeState.status === 'success' && routeState.measurement ? (
-                        <div className="text-xs text-blue-950 tabular-nums">
+                        <div className="text-xs text-blue-950 dark:text-blue-100 tabular-nums">
                           Google Routes 실측:{' '}
                           <strong>{routeState.measurement.durationMinutes}분</strong>{' '}
                           ·{' '}
@@ -709,11 +729,11 @@ export function ComplexDetailDrawer({
                         </div>
                       ) : routeState.status === 'empty' ||
                         routeState.status === 'error' ? (
-                        <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-2 leading-relaxed">
+                        <div className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 rounded px-2.5 py-2 leading-relaxed">
                           {routeState.message}
                         </div>
                       ) : (
-                        <div className="text-xs text-blue-700">
+                        <div className="text-xs text-blue-700 dark:text-blue-300">
                           지도에 경로를 계산해 표시하는 중입니다...
                         </div>
                       )}
@@ -735,10 +755,10 @@ export function ComplexDetailDrawer({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <h3 className="text-xs font-bold text-slate-900 truncate">
+                      <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                         주변 버스 · 지하철 · 기차역 이동 동선
                       </h3>
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 px-1.5 py-0.5 rounded shrink-0">
                         20분 미만
                       </span>
                     </div>
@@ -748,14 +768,14 @@ export function ComplexDetailDrawer({
                       className={`px-2 py-0.5 text-[11px] font-semibold rounded border shrink-0 cursor-pointer ${
                         showTransitRoutes
                           ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {showTransitRoutes ? '지도 표시 중' : '지도에 표시'}
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
+                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-1">
                     {(
                       [
                         {id: 'both', label: '도보 + 자전거'},
@@ -769,8 +789,8 @@ export function ComplexDetailDrawer({
                         onClick={() => onChangeTransitTravelFilter(mode.id)}
                         className={`flex-1 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                           transitTravelFilter === mode.id
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         {mode.label}
@@ -779,11 +799,11 @@ export function ComplexDetailDrawer({
                   </div>
 
                   {transitSnapshot?.loading ? (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
+                    <div className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-500 dark:text-slate-400">
                       20분 미만 거리의 버스정류장·지하철·기차역을 탐색하고 있습니다...
                     </div>
                   ) : transitSnapshot && filteredTransitStations.length > 0 ? (
-                    <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+                    <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredTransitStations.map((st) => {
                         const isFocused = focusedTransitStationId === st.id;
                         const {showWalk, showBike} = getVisibleTransitLegs(
@@ -794,18 +814,18 @@ export function ComplexDetailDrawer({
                           st.category === 'bus'
                             ? {
                                 label: '버스',
-                                cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70',
                                 Icon: Bus,
                               }
                             : st.category === 'subway'
                             ? {
                                 label: '지하철',
-                                cls: 'bg-blue-50 text-blue-700 border-blue-200',
+                                cls: 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/70',
                                 Icon: TrainFront,
                               }
                             : {
                                 label: '기차역',
-                                cls: 'bg-violet-50 text-violet-700 border-violet-200',
+                                cls: 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800/70',
                                 Icon: TrainTrack,
                               };
                         const Icon = badge.Icon;
@@ -819,8 +839,8 @@ export function ComplexDetailDrawer({
                             }
                             className={`w-full p-2.5 text-left transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                               isFocused
-                                ? 'bg-emerald-50/70'
-                                : 'hover:bg-slate-50'
+                                ? 'bg-emerald-50/70 dark:bg-emerald-950/40'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
                             }`}
                           >
                             <div className="min-w-0 flex items-center gap-2">
@@ -830,19 +850,19 @@ export function ComplexDetailDrawer({
                                 <Icon className="w-3 h-3" />
                                 {badge.label}
                               </span>
-                              <span className="text-xs font-semibold text-slate-900 truncate">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                                 {st.name}
                               </span>
                             </div>
                             <div className="flex items-center gap-2 text-[11px] tabular-nums shrink-0">
                               {showWalk && (
-                                <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
                                   <Footprints className="w-3 h-3" />
                                   {st.walking.durationMinutes}분
                                 </span>
                               )}
                               {showBike && (
-                                <span className="inline-flex items-center gap-0.5 font-semibold text-orange-600">
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-orange-600 dark:text-orange-400">
                                   <Bike className="w-3 h-3" />
                                   {st.bicycling.durationMinutes}분
                                 </span>
@@ -853,7 +873,7 @@ export function ComplexDetailDrawer({
                       })}
                     </div>
                   ) : (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-500">
+                    <div className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-500 dark:text-slate-400">
                       {transitSnapshot?.error ||
                         (showTransitRoutes
                           ? '도보·자전거 20분 미만 거리의 버스정류장·지하철·기차역이 없습니다 (20분 이상 제외).'
@@ -868,9 +888,9 @@ export function ComplexDetailDrawer({
 
         {detailTab === 'risk' && (
           <div className="space-y-4">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                   종합 안전도 점수
                 </span>
                 <SafetyBadge
@@ -878,15 +898,15 @@ export function ComplexDetailDrawer({
                   label={`${risk.levelLabel} · ${risk.score}/100`}
                 />
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 {risk.summary}
               </p>
             </div>
 
             {/* Prior Mortgage test input */}
-            <div className="p-3 border border-slate-200 rounded-lg space-y-2">
+            <div className="p-3 border border-slate-200 dark:border-slate-700 rounded-lg space-y-2">
               <label className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-slate-800">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   등기부 선순위 근저당 입력 (만원)
                 </span>
                 <input
@@ -900,25 +920,25 @@ export function ComplexDetailDrawer({
                       priorMortgageMan: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-28 px-2.5 py-1 text-xs font-mono-num text-right border border-slate-200 rounded focus:outline-none focus:border-blue-600"
+                  className="w-28 px-2.5 py-1 text-xs font-mono-num text-right bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                 />
               </label>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 집주인의 기존 대출(채권최고액)을 입력하면 HUG 보증보험 한도(추정 공시가 126%, 약{' '}
                 {formatEok(risk.hugLimitMan)}) 초과 여부를 즉시 진단합니다.
               </p>
             </div>
 
             {/* 4 Core Diagnostic Checks */}
-            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+            <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
               {risk.checks.map((item) => (
                 <div key={item.id} className="p-3 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900">
+                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {item.label}
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono-num font-semibold text-slate-800">
+                      <span className="text-xs font-mono-num font-semibold text-slate-800 dark:text-slate-200">
                         {item.valueText}
                       </span>
                       <SafetyBadge
@@ -933,7 +953,7 @@ export function ComplexDetailDrawer({
                       />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                     {item.detail}
                   </p>
                 </div>
@@ -944,11 +964,13 @@ export function ComplexDetailDrawer({
 
         {detailTab === 'checklist' && (
           <div className="space-y-4">
-            <p className="text-xs text-slate-600 leading-relaxed">
-              현장 임장 시 직접 확인한 항목을 체크해 두면 <strong>후보 비교</strong> 화면에서 단지별로 나란히 비교할 수 있습니다. (브라우저에 자동 저장)
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              현장 임장 시 직접 확인한 항목을 체크해 두면{' '}
+              <strong className="text-slate-900 dark:text-slate-100">후보 비교</strong>{' '}
+              화면에서 단지별로 나란히 비교할 수 있습니다. (브라우저에 자동 저장)
             </p>
 
-            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+            <div className="border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
               {[
                 {
                   key: 'sunlight' as const,
@@ -978,7 +1000,7 @@ export function ComplexDetailDrawer({
               ].map((row) => (
                 <label
                   key={row.key}
-                  className="p-3 flex items-start gap-3 hover:bg-slate-50 cursor-pointer"
+                  className="p-3 flex items-start gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
                 >
                   <input
                     type="checkbox"
@@ -989,13 +1011,13 @@ export function ComplexDetailDrawer({
                         [row.key]: e.target.checked,
                       })
                     }
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600 cursor-pointer"
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 cursor-pointer"
                   />
                   <div>
-                    <div className="text-xs font-semibold text-slate-900">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {row.title}
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {row.desc}
                     </div>
                   </div>
@@ -1004,7 +1026,7 @@ export function ComplexDetailDrawer({
             </div>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-slate-800">
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                 임장 메모 (부동산 호가, 수리 상태, 특이사항)
               </span>
               <textarea
@@ -1017,7 +1039,7 @@ export function ComplexDetailDrawer({
                   })
                 }
                 placeholder="예: 103동 남동향 올수리 매물 9.4억, 도배/장판 필요, 단지 내 국공립 어린이집 있음"
-                className="w-full p-2.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 text-slate-800 placeholder:text-slate-400"
+                className="w-full p-2.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </label>
           </div>

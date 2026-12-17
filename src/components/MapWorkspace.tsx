@@ -11,16 +11,23 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   Bike,
+  Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Footprints,
   Layers,
   ListFilter,
   Loader2,
   LocateFixed,
+  Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Search,
   ShieldAlert,
   SlidersHorizontal,
   TrainFront,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -52,7 +59,11 @@ import {estimateTransitMinutes} from '../utils/commute';
 import {WorkplacePicker} from './WorkplacePicker';
 import {ComplexDetailDrawer} from './ComplexDetailDrawer';
 import {RouteOverlay, RouteOverlayState} from '../hooks/useRouteCalculator';
-import {BANK_RATE_PRESETS, findBankPresetById} from '../data/bankRates';
+import {
+  BANK_RATE_DISCLAIMER,
+  BANK_RATE_PRESETS,
+  findBankPresetById,
+} from '../data/bankRates';
 import {
   NearbyTransitOverlay,
   NearbyTransitSnapshot,
@@ -83,6 +94,7 @@ interface MapWorkspaceProps {
   compareIds: string[];
   onToggleCompare: (complexId: string) => void;
   onOpenCompareView: () => void;
+  isDarkMode: boolean;
 }
 
 const DEFAULT_SEOUL_CENTER = {lat: 37.545, lng: 126.985};
@@ -98,43 +110,50 @@ const DONG_PALETTE: DongPaletteItem[] = [
   {
     stroke: '#2563EB',
     fill: '#3B82F6',
-    idleBadge: 'bg-blue-50/95 text-blue-800 border-blue-300',
+    idleBadge:
+      'bg-blue-50/95 dark:bg-blue-950/90 text-blue-800 dark:text-blue-200 border-blue-300 dark:border-blue-700',
     activeBadge: 'bg-blue-600 text-white border-blue-700',
   },
   {
     stroke: '#059669',
     fill: '#10B981',
-    idleBadge: 'bg-emerald-50/95 text-emerald-800 border-emerald-300',
+    idleBadge:
+      'bg-emerald-50/95 dark:bg-emerald-950/90 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700',
     activeBadge: 'bg-emerald-600 text-white border-emerald-700',
   },
   {
     stroke: '#7C3AED',
     fill: '#8B5CF6',
-    idleBadge: 'bg-violet-50/95 text-violet-800 border-violet-300',
+    idleBadge:
+      'bg-violet-50/95 dark:bg-violet-950/90 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700',
     activeBadge: 'bg-violet-600 text-white border-violet-700',
   },
   {
     stroke: '#D97706',
     fill: '#F59E0B',
-    idleBadge: 'bg-amber-50/95 text-amber-900 border-amber-300',
+    idleBadge:
+      'bg-amber-50/95 dark:bg-amber-950/90 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700',
     activeBadge: 'bg-amber-600 text-white border-amber-700',
   },
   {
     stroke: '#E11D48',
     fill: '#F43F5E',
-    idleBadge: 'bg-rose-50/95 text-rose-800 border-rose-300',
+    idleBadge:
+      'bg-rose-50/95 dark:bg-rose-950/90 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700',
     activeBadge: 'bg-rose-600 text-white border-rose-700',
   },
   {
     stroke: '#0891B2',
     fill: '#06B6D4',
-    idleBadge: 'bg-cyan-50/95 text-cyan-800 border-cyan-300',
+    idleBadge:
+      'bg-cyan-50/95 dark:bg-cyan-950/90 text-cyan-800 dark:text-cyan-200 border-cyan-300 dark:border-cyan-700',
     activeBadge: 'bg-cyan-600 text-white border-cyan-700',
   },
   {
     stroke: '#4F46E5',
     fill: '#6366F1',
-    idleBadge: 'bg-indigo-50/95 text-indigo-800 border-indigo-300',
+    idleBadge:
+      'bg-indigo-50/95 dark:bg-indigo-950/90 text-indigo-800 dark:text-indigo-200 border-indigo-300 dark:border-indigo-700',
     activeBadge: 'bg-indigo-600 text-white border-indigo-700',
   },
 ];
@@ -207,6 +226,7 @@ export function MapWorkspace({
   compareIds,
   onToggleCompare,
   onOpenCompareView,
+  isDarkMode,
 }: MapWorkspaceProps) {
   const map = useMap();
   const placesLib = useMapsLibrary('places');
@@ -265,6 +285,9 @@ export function MapWorkspace({
   >(null);
   const [transitSnapshot, setTransitSnapshot] =
     useState<NearbyTransitSnapshot | null>(null);
+  const [mobileMapSize, setMobileMapSize] = useState<
+    'small' | 'medium' | 'large'
+  >('medium');
 
   // Deduplicate Places API text searches per query
   const sessionSearchCacheRef = useRef<Record<string, ApartmentComplex[]>>({});
@@ -585,6 +608,15 @@ export function MapWorkspace({
       }
     };
   }, [stopLocationWatch]);
+
+  // Trigger Google Maps resize when mobile split height changes
+  useEffect(() => {
+    if (!map || typeof google === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      google.maps.event.trigger(map, 'resize');
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [map, mobileMapSize]);
 
   const evaluatedComplexes = useMemo(() => {
     return complexes.map((complex) => {
@@ -921,15 +953,15 @@ export function MapWorkspace({
       : null;
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Workspace Toolbar Strip */}
-      <div className="bg-white border-b border-slate-200 px-4 lg:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 lg:px-6 py-2 lg:py-2.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20 transition-colors">
+        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           {/* Deal Mode Segmented Control */}
           <div
             role="group"
             aria-label="거래 유형 선택"
-            className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+            className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg"
           >
             {(
               [
@@ -944,8 +976,8 @@ export function MapWorkspace({
                 onClick={() => onChangeDealMode(m.id)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   dealMode === m.id
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 {m.label}
@@ -959,7 +991,7 @@ export function MapWorkspace({
               aria-label="시·도 선택"
               value={regionSelection.sido.code}
               onChange={(e) => handleSidoChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
             >
               {KOREA_REGIONS.map((sido) => (
                 <option key={sido.code} value={sido.code}>
@@ -972,7 +1004,7 @@ export function MapWorkspace({
               aria-label="시·군·구 선택"
               value={regionSelection.sigungu ? regionSelection.sigungu.code : 'ALL'}
               onChange={(e) => handleSigunguChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
             >
               <option value="ALL">
                 {regionSelection.sido.shortName} 전체 (주요 단지)
@@ -988,48 +1020,52 @@ export function MapWorkspace({
           {/* Direct Search Input */}
           <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="지역 또는 단지명 검색"
-                className="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 text-slate-900 placeholder:text-slate-400"
+                className="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <button
               type="submit"
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               검색
             </button>
           </form>
         </div>
 
-        {/* Unboxed Inline Summary Metrics */}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 tabular-nums">
+        {/* Unboxed Inline Summary Metrics (compact hidden on mobile when map is enlarged) */}
+        <div
+          className={`flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums ${
+            mobileMapSize === 'large' ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           <span>
             가용 매매{' '}
-            <strong className="text-slate-900">
+            <strong className="text-slate-900 dark:text-slate-100">
               {formatEok(budget.maxBuyPriceMan, true)}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
             가용 전세{' '}
-            <strong className="text-slate-900">
+            <strong className="text-slate-900 dark:text-slate-100">
               {formatEok(budget.maxJeonseDepositMan, true)}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
             조건 충족{' '}
-            <strong className="text-blue-600">
+            <strong className="text-blue-600 dark:text-blue-400">
               {matchedCount}/{evaluatedComplexes.length}단지
             </strong>
           </span>
           <span aria-hidden="true">·</span>
-          <span className="text-slate-500">
+          <span className="text-slate-500 dark:text-slate-400">
             {molitStatus === 'loading'
               ? '국토부 실거래가 조회 중...'
               : molitStatus === 'connected'
@@ -1046,16 +1082,24 @@ export function MapWorkspace({
       {/* Main Split Body */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
         {/* Left Sidebar (Filters + List) */}
-        <aside className="w-full lg:w-[390px] bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col max-h-[46vh] lg:max-h-none lg:h-full shrink-0 z-10">
+        <aside
+          className={`w-full lg:w-[390px] bg-white dark:bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 flex-col lg:h-full z-10 transition-colors ${
+            mobileMapSize === 'large'
+              ? 'hidden lg:flex'
+              : mobileMapSize === 'small'
+              ? 'flex flex-1 min-h-[150px] lg:flex-none'
+              : 'flex h-[175px] sm:h-[220px] lg:h-auto shrink-0'
+          }`}
+        >
           {/* Sidebar Tabs */}
-          <div className="grid grid-cols-2 border-b border-slate-200 shrink-0">
+          <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
             <button
               type="button"
               onClick={() => onChangeSidebarTab('filter')}
               className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                 sidebarTab === 'filter'
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/30'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
+                  ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400 bg-blue-50/30 dark:bg-blue-950/40'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1066,8 +1110,8 @@ export function MapWorkspace({
               onClick={() => onChangeSidebarTab('list')}
               className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                 sidebarTab === 'list'
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/30'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
+                  ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400 bg-blue-50/30 dark:bg-blue-950/40'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <ListFilter className="w-3.5 h-3.5" />
@@ -1081,29 +1125,138 @@ export function MapWorkspace({
               <div className="p-4 space-y-6">
                 {/* Section A: Budget */}
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-bold text-slate-900">
-                      01. 내 자금 여력 (A안)
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                      <Wallet className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>내 자금 여력</span>
                     </h2>
-                    <span className="text-[11px] text-slate-500 tabular-nums">
-                      DSR 40% 기준
-                    </span>
+
+                    {/* Interactive DSR % Input + Up/Down Arrows */}
+                    <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        DSR
+                      </span>
+                      <input
+                        type="number"
+                        aria-label="DSR 기준 비율(%)"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={profile.dsrLimitPct ?? 40}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          const clamped = Number.isFinite(raw)
+                            ? Math.min(100, Math.max(0, Math.round(raw)))
+                            : 0;
+                          onChangeProfile({...profile, dsrLimitPct: clamped});
+                        }}
+                        className="w-9 text-right text-xs font-mono-num font-bold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        %
+                      </span>
+                      <div className="flex flex-col border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5">
+                        <button
+                          type="button"
+                          aria-label="DSR 비율 올리기"
+                          onClick={() =>
+                            onChangeProfile({
+                              ...profile,
+                              dsrLimitPct: Math.min(
+                                100,
+                                (profile.dsrLimitPct ?? 40) + 1
+                              ),
+                            })
+                          }
+                          className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                        >
+                          <ChevronUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="DSR 비율 내리기"
+                          onClick={() =>
+                            onChangeProfile({
+                              ...profile,
+                              dsrLimitPct: Math.max(
+                                0,
+                                (profile.dsrLimitPct ?? 40) - 1
+                              ),
+                            })
+                          }
+                          className="text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 leading-none cursor-pointer"
+                        >
+                          <ChevronDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Cash Slider */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-600">보유 현금</span>
-                      <span className="font-mono-num font-bold text-slate-900">
+                  {/* Cash Input (0원 ~ 15억) + Arrows + Slider */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">보유 현금</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
                         {formatEok(profile.cashMan)}
                       </span>
                     </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="보유 현금 1,000만원 내리기"
+                        onClick={() =>
+                          onChangeProfile({
+                            ...profile,
+                            cashMan: Math.max(0, profile.cashMan - 1000),
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="flex-1 flex items-center border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 bg-white dark:bg-slate-800 focus-within:border-blue-600 dark:focus-within:border-blue-400">
+                        <input
+                          type="number"
+                          aria-label="보유 현금 직접 입력(만원)"
+                          min={0}
+                          max={150000}
+                          step={1000}
+                          value={profile.cashMan}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            const clamped = Number.isFinite(raw)
+                              ? Math.min(150000, Math.max(0, Math.round(raw)))
+                              : 0;
+                            onChangeProfile({...profile, cashMan: clamped});
+                          }}
+                          className="w-full text-right text-xs font-mono-num font-semibold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                          만원
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="보유 현금 1,000만원 올리기"
+                        onClick={() =>
+                          onChangeProfile({
+                            ...profile,
+                            cashMan: Math.min(150000, profile.cashMan + 1000),
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <input
                       type="range"
-                      min={5000}
+                      min={0}
                       max={150000}
                       step={1000}
-                      value={profile.cashMan}
+                      value={Math.min(150000, Math.max(0, profile.cashMan))}
                       onChange={(e) =>
                         onChangeProfile({
                           ...profile,
@@ -1112,22 +1265,89 @@ export function MapWorkspace({
                       }
                       className="w-full accent-blue-600 cursor-pointer"
                     />
+                    <div className="flex justify-between text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">
+                      <span>0원</span>
+                      <span>5억</span>
+                      <span>15억</span>
+                    </div>
                   </div>
 
-                  {/* Income Slider */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-600">부부 합산 연소득</span>
-                      <span className="font-mono-num font-bold text-slate-900">
+                  {/* Income Input (0원 ~ 10억) + Arrows + Slider */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">부부 합산 연소득</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
                         {formatEok(profile.annualIncomeMan)}
                       </span>
                     </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="부부 합산 연소득 500만원 내리기"
+                        onClick={() =>
+                          onChangeProfile({
+                            ...profile,
+                            annualIncomeMan: Math.max(
+                              0,
+                              profile.annualIncomeMan - 500
+                            ),
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="flex-1 flex items-center border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 bg-white dark:bg-slate-800 focus-within:border-blue-600 dark:focus-within:border-blue-400">
+                        <input
+                          type="number"
+                          aria-label="부부 합산 연소득 직접 입력(만원)"
+                          min={0}
+                          max={100000}
+                          step={500}
+                          value={profile.annualIncomeMan}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            const clamped = Number.isFinite(raw)
+                              ? Math.min(100000, Math.max(0, Math.round(raw)))
+                              : 0;
+                            onChangeProfile({
+                              ...profile,
+                              annualIncomeMan: clamped,
+                            });
+                          }}
+                          className="w-full text-right text-xs font-mono-num font-semibold text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                          만원
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="부부 합산 연소득 500만원 올리기"
+                        onClick={() =>
+                          onChangeProfile({
+                            ...profile,
+                            annualIncomeMan: Math.min(
+                              100000,
+                              profile.annualIncomeMan + 500
+                            ),
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <input
                       type="range"
-                      min={3000}
-                      max={30000}
+                      min={0}
+                      max={100000}
                       step={500}
-                      value={profile.annualIncomeMan}
+                      value={Math.min(
+                        100000,
+                        Math.max(0, profile.annualIncomeMan)
+                      )}
                       onChange={(e) =>
                         onChangeProfile({
                           ...profile,
@@ -1136,11 +1356,16 @@ export function MapWorkspace({
                       }
                       className="w-full accent-blue-600 cursor-pointer"
                     />
+                    <div className="flex justify-between text-[10px] text-slate-400 dark:text-slate-500 tabular-nums">
+                      <span>0원</span>
+                      <span>5억</span>
+                      <span>10억</span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <label className="block space-y-1">
-                      <span className="text-[11px] text-slate-600">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
                         기존 대출 월 상환(만)
                       </span>
                       <input
@@ -1157,7 +1382,7 @@ export function MapWorkspace({
                             ),
                           })
                         }
-                        className="w-full px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono-num text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
                       />
                     </label>
                     <label className="flex items-center gap-2 pt-4 cursor-pointer">
@@ -1170,9 +1395,9 @@ export function MapWorkspace({
                             isFirstTimeBuyer: e.target.checked,
                           })
                         }
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
                       />
-                      <span className="text-xs font-medium text-slate-700">
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                         생애최초 (LTV 80%)
                       </span>
                     </label>
@@ -1180,9 +1405,12 @@ export function MapWorkspace({
 
                   {/* Bank Rate Preset Selector */}
                   <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-slate-600">
+                    <span className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                       은행별 참고 금리 (주담대 · 전세)
                     </span>
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 rounded px-2 py-1 leading-snug">
+                      {BANK_RATE_DISCLAIMER}
+                    </p>
                     <select
                       aria-label="적용 은행 금리 선택"
                       value={
@@ -1207,7 +1435,7 @@ export function MapWorkspace({
                           jeonseRate: preset.jeonseRate,
                         });
                       }}
-                      className="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-blue-600 cursor-pointer"
+                      className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
                     >
                       <option value="custom">
                         직접 입력 (매매 {profile.mortgageRate.toFixed(2)}% · 전세{' '}
@@ -1223,33 +1451,33 @@ export function MapWorkspace({
                   </label>
 
                   {/* Calculated Budget Box */}
-                  <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                  <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg">
                     <div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         매매 가능 상한
                       </div>
-                      <div className="text-sm font-bold text-blue-600 tabular-nums mt-0.5">
+                      <div className="text-sm font-bold text-blue-600 dark:text-blue-400 tabular-nums mt-0.5">
                         {formatEok(budget.maxBuyPriceMan)}
                       </div>
-                      <div className="text-[11px] text-slate-600 tabular-nums">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
                         월 {formatMonthlyMan(budget.maxBuyMonthlyPaymentMan)}
                       </div>
-                      <div className="text-[10px] text-slate-500 tabular-nums">
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
                         (이자 {formatMonthlyMan(budget.maxBuyFirstMonthInterestMan)} ·{' '}
                         {profile.mortgageRate.toFixed(2)}%)
                       </div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         전세 가능 상한
                       </div>
-                      <div className="text-sm font-bold text-emerald-700 tabular-nums mt-0.5">
+                      <div className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
                         {formatEok(budget.maxJeonseDepositMan)}
                       </div>
-                      <div className="text-[11px] text-slate-600 tabular-nums">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
                         이자 월 {formatMonthlyMan(budget.maxJeonseMonthlyInterestMan)}
                       </div>
-                      <div className="text-[10px] text-slate-500 tabular-nums">
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
                         (연 {profile.jeonseRate.toFixed(2)}%)
                       </div>
                     </div>
@@ -1257,12 +1485,13 @@ export function MapWorkspace({
                 </div>
 
                 {/* Section C: Commute */}
-                <div className="pt-5 border-t border-slate-200 space-y-4">
+                <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-bold text-slate-900">
-                      02. 맞벌이 출퇴근 권역 (C안)
+                    <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                      <Briefcase className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>맞벌이 출퇴근 권역</span>
                     </h2>
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={commute.enablePartner}
@@ -1272,7 +1501,7 @@ export function MapWorkspace({
                             enablePartner: e.target.checked,
                           })
                         }
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 cursor-pointer"
+                        className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
                       />
                       배우자 포함
                     </label>
@@ -1306,8 +1535,8 @@ export function MapWorkspace({
 
                   <div className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-slate-600">최대 허용 통근 시간</span>
-                      <span className="font-mono-num font-bold text-slate-900">
+                      <span className="text-slate-600 dark:text-slate-400">최대 허용 통근 시간</span>
+                      <span className="font-mono-num font-bold text-slate-900 dark:text-slate-100">
                         {commute.maxCommuteMinutes}분 이내
                       </span>
                     </div>
@@ -1327,12 +1556,12 @@ export function MapWorkspace({
                     />
                   </div>
 
-                  <label className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2 cursor-pointer">
+                  <label className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-between gap-2 cursor-pointer">
                     <div>
-                      <div className="text-xs font-semibold text-slate-900">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                         조건 충족 단지만 지도에 표시
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         예산·통근 초과 단지를 숨기고 후보만 봅니다
                       </div>
                     </div>
@@ -1345,7 +1574,7 @@ export function MapWorkspace({
                           onlyWithinBudgetAndCommute: e.target.checked,
                         })
                       }
-                      className="h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600 cursor-pointer"
                     />
                   </label>
 
@@ -1359,13 +1588,13 @@ export function MapWorkspace({
                 </div>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {isLoadingPlaces && (
                   <div className="p-4 space-y-3">
                     {[1, 2, 3, 4].map((n) => (
                       <div
                         key={n}
-                        className="h-20 bg-slate-100 rounded-lg animate-pulse"
+                        className="h-20 bg-slate-100 dark:bg-slate-800 rounded-lg animate-pulse"
                       />
                     ))}
                   </div>
@@ -1373,11 +1602,11 @@ export function MapWorkspace({
 
                 {!isLoadingPlaces && placesError && (
                   <div className="p-6 text-center space-y-3">
-                    <p className="text-xs text-red-600">{placesError}</p>
+                    <p className="text-xs text-red-600 dark:text-red-400">{placesError}</p>
                     <button
                       type="button"
                       onClick={() => void fetchComplexes(true)}
-                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg cursor-pointer"
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-lg cursor-pointer"
                     >
                       다시 불러오기
                     </button>
@@ -1388,10 +1617,10 @@ export function MapWorkspace({
                   !placesError &&
                   visibleComplexes.length === 0 && (
                     <div className="p-6 text-center space-y-3">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         현재 조건을 충족하는 단지가 없습니다
                       </p>
-                      <p className="text-xs text-slate-500 leading-relaxed">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                         예산 한도나 허용 통근 시간을 조금 넓히거나, &ldquo;조건 충족 단지만 표시&rdquo; 옵션을 꺼서 전체 시세를 확인해 보세요.
                       </p>
                       <button
@@ -1402,7 +1631,7 @@ export function MapWorkspace({
                             onlyWithinBudgetAndCommute: false,
                           })
                         }
-                        className="px-3.5 py-1.5 text-xs font-semibold text-blue-600 border border-blue-200 bg-blue-50 rounded-lg cursor-pointer"
+                        className="px-3.5 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 rounded-lg cursor-pointer"
                       >
                         전체 단지 모두 보기
                       </button>
@@ -1434,16 +1663,16 @@ export function MapWorkspace({
                           }}
                           className={`p-4 transition-colors cursor-pointer ${
                             isSelected
-                              ? 'bg-blue-50/70'
-                              : 'hover:bg-slate-50'
+                              ? 'bg-blue-50/70 dark:bg-blue-950/50'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-slate-900 truncate">
+                              <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                                 {complex.name}
                               </div>
-                              <div className="text-xs text-slate-500 truncate mt-0.5">
+                              <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                 {complex.areaPyeong}평 · {complex.builtYear}년 ·{' '}
                                 {complex.households.toLocaleString('ko-KR')}세대
                               </div>
@@ -1453,10 +1682,10 @@ export function MapWorkspace({
                             <span
                               className={`inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 ${
                                 risk.level === 'safe'
-                                  ? 'text-emerald-700 bg-emerald-50'
+                                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60'
                                   : risk.level === 'caution'
-                                  ? 'text-amber-700 bg-amber-50'
-                                  : 'text-red-700 bg-red-50'
+                                  ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60'
+                                  : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60'
                               }`}
                             >
                               {risk.level === 'safe' ? (
@@ -1471,11 +1700,11 @@ export function MapWorkspace({
                           </div>
 
                           <div className="mt-2.5 flex items-baseline justify-between gap-2 tabular-nums">
-                            <div className="text-xs space-x-2">
+                            <div className="text-xs text-slate-600 dark:text-slate-400 space-x-2">
                               {dealMode !== 'jeonse' && (
                                 <span>
                                   매{' '}
-                                  <strong className="text-slate-900">
+                                  <strong className="text-slate-900 dark:text-slate-100">
                                     {formatEok(afford.effectiveSaleMan, true)}
                                   </strong>
                                 </span>
@@ -1483,12 +1712,12 @@ export function MapWorkspace({
                               {dealMode !== 'buy' && (
                                 <span>
                                   전{' '}
-                                  <strong className="text-slate-900">
+                                  <strong className="text-slate-900 dark:text-slate-100">
                                     {formatEok(afford.effectiveJeonseMan, true)}
                                   </strong>
                                 </span>
                               )}
-                              <span className="text-slate-500">
+                              <span className="text-slate-500 dark:text-slate-400">
                                 ({risk.jeonseRatioPct}%)
                               </span>
                             </div>
@@ -1496,8 +1725,8 @@ export function MapWorkspace({
                             <span
                               className={`text-[11px] font-semibold ${
                                 matchesAll
-                                  ? 'text-blue-600'
-                                  : 'text-slate-400'
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-slate-400 dark:text-slate-500'
                               }`}
                             >
                               {matchesAll ? '조건 충족' : '예산/통근 초과'}
@@ -1505,7 +1734,7 @@ export function MapWorkspace({
                           </div>
 
                           {(wp1Min !== null || wp2Min !== null) && (
-                            <div className="mt-1.5 text-[11px] text-slate-500 tabular-nums flex items-center gap-2">
+                            <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex items-center gap-2">
                               {wp1Min !== null && (
                                 <span>
                                   {commute.workplace1?.label} {wp1Min}분
@@ -1530,10 +1759,96 @@ export function MapWorkspace({
           </div>
         </aside>
 
+        {/* Mobile Map Height Switcher Bar */}
+        <div className="lg:hidden bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0 z-20">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              <MapIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>지도 크기</span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setMobileMapSize((prev) =>
+                  prev === 'large' ? 'medium' : 'large'
+                )
+              }
+              className="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              <span>{mobileMapSize === 'large' ? '조건·목록' : '조건 접기'}</span>
+              {mobileMapSize === 'large' ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronUp className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <div
+              role="group"
+              aria-label="모바일 지도 크기 선택"
+              className="flex items-center gap-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-md p-0.5"
+            >
+              {(
+                [
+                  {id: 'small', label: '작게'},
+                  {id: 'medium', label: '보통'},
+                  {id: 'large', label: '크게'},
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setMobileMapSize(opt.id)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
+                    mobileMapSize === opt.id
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setMobileMapSize((prev) =>
+                  prev === 'large' ? 'small' : 'large'
+                )
+              }
+              title={
+                mobileMapSize === 'large'
+                  ? '지도 작게 (조건·목록 보기)'
+                  : '지도 크게 보기'
+              }
+              aria-label={
+                mobileMapSize === 'large' ? '지도 작게' : '지도 크게'
+              }
+              className="p-1.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              {mobileMapSize === 'large' ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
         {/* Center Google Map Canvas */}
-        <main className="flex-1 relative min-h-[380px] h-full bg-slate-100">
+        <main
+          className={`relative bg-slate-100 dark:bg-slate-950 lg:flex-1 lg:h-full lg:min-h-0 ${
+            mobileMapSize === 'small'
+              ? 'h-[190px] shrink-0'
+              : mobileMapSize === 'large'
+              ? 'flex-1 min-h-[260px]'
+              : 'flex-1 min-h-[180px]'
+          }`}
+        >
           <GoogleMap
             mapId="DEMO_MAP_ID"
+            colorScheme={isDarkMode ? 'DARK' : 'LIGHT'}
             defaultCenter={DEFAULT_SEOUL_CENTER}
             defaultZoom={12}
             gestureHandling="greedy"
@@ -1632,10 +1947,10 @@ export function MapWorkspace({
                         isSelected
                           ? 'bg-blue-600 text-white border-blue-700 scale-110 shadow-md'
                           : isHovered
-                          ? 'bg-blue-50 text-blue-950 border-blue-600 scale-110 shadow-md'
+                          ? 'bg-blue-50 dark:bg-blue-950 text-blue-950 dark:text-blue-100 border-blue-600 dark:border-blue-400 scale-110 shadow-md'
                           : matchesAll
-                          ? 'bg-white text-slate-900 border-slate-300 hover:border-blue-500'
-                          : 'bg-white/85 text-slate-500 border-slate-200 opacity-75'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:border-blue-500'
+                          : 'bg-white/85 dark:bg-slate-900/85 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 opacity-75'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5 text-[11px] font-bold leading-tight whitespace-nowrap tabular-nums">
@@ -1648,10 +1963,10 @@ export function MapWorkspace({
                             isSelected
                               ? 'text-blue-100'
                               : risk.level === 'safe'
-                              ? 'text-emerald-700'
+                              ? 'text-emerald-700 dark:text-emerald-400'
                               : risk.level === 'caution'
-                              ? 'text-amber-700'
-                              : 'text-red-600'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-red-600 dark:text-red-400'
                           }`}
                         >
                           {risk.levelLabel}
@@ -1662,8 +1977,8 @@ export function MapWorkspace({
                           isSelected
                             ? 'text-blue-100'
                             : isHovered
-                            ? 'text-blue-700'
-                            : 'text-slate-500'
+                            ? 'text-blue-700 dark:text-blue-300'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {secondaryText}
@@ -1806,7 +2121,7 @@ export function MapWorkspace({
 
           {/* Top-Left Floating Nearby Transit Walking/Cycling Control (when complex selected) */}
           {selectedComplex && (
-            <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-220px)] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg shadow-md p-2 space-y-1.5">
+            <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-220px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-2 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -1814,7 +2129,7 @@ export function MapWorkspace({
                   className={`px-2 py-1 text-[11px] font-bold rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer ${
                     showTransitRoutes
                       ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
                   <TrainFront className="w-3 h-3" />
@@ -1823,7 +2138,7 @@ export function MapWorkspace({
 
                 {showTransitRoutes && (
                   <>
-                    <div className="flex items-center gap-0.5 bg-slate-100 rounded-md p-0.5">
+                    <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 rounded-md p-0.5">
                       {(
                         [
                           {id: 'all', label: '전체'},
@@ -1841,8 +2156,8 @@ export function MapWorkspace({
                           }}
                           className={`px-1.5 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
                             transitCategoryFilter === cat.id
-                              ? 'bg-white text-slate-900 shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {cat.label}
@@ -1850,7 +2165,7 @@ export function MapWorkspace({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-0.5 bg-slate-100 rounded-md p-0.5">
+                    <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 rounded-md p-0.5">
                       {(
                         [
                           {id: 'both', label: '도보+자전거'},
@@ -1864,8 +2179,8 @@ export function MapWorkspace({
                           onClick={() => setTransitTravelFilter(mode.id)}
                           className={`px-1.5 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
                             transitTravelFilter === mode.id
-                              ? 'bg-white text-slate-900 shadow-sm'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {mode.label}
@@ -1877,22 +2192,22 @@ export function MapWorkspace({
               </div>
 
               {showTransitRoutes && (
-                <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-600 px-0.5">
-                  <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-600 dark:text-slate-300 px-0.5">
+                  <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
                     <Footprints className="w-3 h-3" />
-                    <span className="inline-block w-3 border-b-2 border-dotted border-emerald-600" />
+                    <span className="inline-block w-3 border-b-2 border-dotted border-emerald-600 dark:border-emerald-400" />
                     도보 경로
                   </span>
-                  <span className="inline-flex items-center gap-1 font-medium text-orange-600">
+                  <span className="inline-flex items-center gap-1 font-medium text-orange-600 dark:text-orange-400">
                     <Bike className="w-3 h-3" />
-                    <span className="inline-block w-3 border-b-2 border-orange-500" />
+                    <span className="inline-block w-3 border-b-2 border-orange-500 dark:border-orange-400" />
                     자전거 경로
                   </span>
-                  <span className="font-semibold text-slate-500">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400">
                     · 20분 미만만 표시 (20분 이상 제외)
                   </span>
                   {transitSnapshot?.loading && (
-                    <span className="text-slate-400">
+                    <span className="text-slate-400 dark:text-slate-500">
                       주변 정류장·역 탐색 중...
                     </span>
                   )}
@@ -1911,14 +2226,14 @@ export function MapWorkspace({
                 className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border shadow-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   showDongZones
                     ? 'bg-violet-600 text-white border-violet-700 hover:bg-violet-700'
-                    : 'bg-white/95 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    : 'bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
                 <span>동 영역 강조</span>
               </button>
 
-              <div className="flex items-center gap-1 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg shadow-md p-1">
+              <div className="flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-1">
                 <button
                   type="button"
                   onClick={handleLocateMe}
@@ -1927,7 +2242,7 @@ export function MapWorkspace({
                   className={`px-2.5 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
                     userLocation
                       ? 'bg-blue-600 text-white hover:bg-blue-700'
-                      : 'text-slate-800 hover:bg-slate-100'
+                      : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   {isLocating ? (
@@ -1943,7 +2258,7 @@ export function MapWorkspace({
                     onClick={handleClearLocation}
                     aria-label="내 위치 표시 끄기"
                     title="내 위치 표시 끄기"
-                    className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                    className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1970,13 +2285,13 @@ export function MapWorkspace({
             )}
 
             {locationError && (
-              <div className="max-w-[260px] bg-white border border-red-200 text-red-700 text-[11px] leading-snug px-3 py-2 rounded-lg shadow-md flex items-start gap-2">
+              <div className="max-w-[260px] bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-[11px] leading-snug px-3 py-2 rounded-lg shadow-md flex items-start gap-2">
                 <span className="flex-1">{locationError}</span>
                 <button
                   type="button"
                   onClick={() => setLocationError(null)}
                   aria-label="위치 오류 닫기"
-                  className="text-red-400 hover:text-red-600 cursor-pointer shrink-0"
+                  className="text-red-400 hover:text-red-600 dark:hover:text-red-200 cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1986,7 +2301,7 @@ export function MapWorkspace({
 
           {/* Bottom Floating Compare Bar (only shown when user has pinned complexes) */}
           {compareIds.length > 0 && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
               <span className="text-xs font-medium whitespace-nowrap tabular-nums">
                 후보 단지 <strong>{compareIds.length}/4</strong>개 선택됨
               </span>
