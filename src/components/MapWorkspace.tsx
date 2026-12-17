@@ -956,12 +956,12 @@ export function MapWorkspace({
     <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Workspace Toolbar Strip */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 lg:px-6 py-2 lg:py-2.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20 transition-colors">
-        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 lg:gap-3 w-full xl:w-auto min-w-0">
           {/* Deal Mode Segmented Control */}
           <div
             role="group"
             aria-label="거래 유형 선택"
-            className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg"
+            className="flex items-center gap-0.5 sm:gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0"
           >
             {(
               [
@@ -974,7 +974,7 @@ export function MapWorkspace({
                 key={m.id}
                 type="button"
                 onClick={() => onChangeDealMode(m.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 md:px-2 lg:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   dealMode === m.id
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -986,12 +986,12 @@ export function MapWorkspace({
           </div>
 
           {/* Nationwide Sido -> Sigungu Cascading Selector */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <select
               aria-label="시·도 선택"
               value={regionSelection.sido.code}
               onChange={(e) => handleSidoChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
+              className="px-2 lg:px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[116px] lg:max-w-none"
             >
               {KOREA_REGIONS.map((sido) => (
                 <option key={sido.code} value={sido.code}>
@@ -1004,7 +1004,7 @@ export function MapWorkspace({
               aria-label="시·군·구 선택"
               value={regionSelection.sigungu ? regionSelection.sigungu.code : 'ALL'}
               onChange={(e) => handleSigunguChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer"
+              className="px-2 lg:px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer max-w-[138px] md:max-w-[128px] lg:max-w-[170px]"
             >
               <option value="ALL">
                 {regionSelection.sido.shortName} 전체 (주요 단지)
@@ -1018,20 +1018,23 @@ export function MapWorkspace({
           </div>
 
           {/* Direct Search Input */}
-          <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
-            <div className="relative">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex items-center gap-1.5 flex-1 md:min-w-[170px] xl:flex-none"
+          >
+            <div className="relative flex-1 xl:flex-none">
               <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="지역 또는 단지명 검색"
-                className="w-44 sm:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                className="w-full xl:w-56 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <button
               type="submit"
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 lg:px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               검색
             </button>

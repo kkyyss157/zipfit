@@ -135,8 +135,8 @@ export function TopBar({
 
   return (
     <header className="relative bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 z-30 transition-colors duration-200">
-      {/* Row 1: Large ZIPFIT 집핏 Title with Icon Only (all screen sizes) */}
-      <div className="px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex items-center justify-start border-b border-slate-100 dark:border-slate-800/80">
+      {/* Row 1: Large ZIPFIT 집핏 Title with Icon + Far-Right Dark Mode Toggle (all screen sizes) */}
+      <div className="px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80">
         <button
           type="button"
           onClick={() => {
@@ -154,6 +154,27 @@ export function TopBar({
             <span className="text-blue-700 dark:text-blue-400">ZIPFIT</span>
             <span>집핏</span>
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleDarkMode}
+          aria-pressed={isDarkMode}
+          aria-label={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+          title={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        >
+          {isDarkMode ? (
+            <>
+              <Sun className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">라이트</span>
+            </>
+          ) : (
+            <>
+              <Moon className="w-4 h-4 text-indigo-600" />
+              <span className="hidden sm:inline">다크</span>
+            </>
+          )}
         </button>
       </div>
 
@@ -250,27 +271,6 @@ export function TopBar({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            aria-pressed={isDarkMode}
-            aria-label={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
-            title={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
-            className="px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          >
-            {isDarkMode ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">라이트</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-indigo-600" />
-                <span className="hidden sm:inline">다크</span>
-              </>
-            )}
-          </button>
-
           <button
             type="button"
             onClick={() => {
