@@ -135,7 +135,7 @@ export function TopBar({
 
   return (
     <header className="relative bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 z-30 transition-colors duration-200">
-      {/* Row 1: Large ZIPFIT 집핏 Title Only (all screen sizes) */}
+      {/* Row 1: Large ZIPFIT 집핏 Title with Icon Only (all screen sizes) */}
       <div className="px-3 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex items-center justify-start border-b border-slate-100 dark:border-slate-800/80">
         <button
           type="button"
@@ -143,10 +143,17 @@ export function TopBar({
             onChangeTab('map');
             setIsAllMenuOpen(false);
           }}
-          className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded inline-flex items-baseline gap-1.5 leading-none"
+          className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded inline-flex items-center gap-2.5 leading-none"
         >
-          <span className="text-blue-700 dark:text-blue-400">ZIPFIT</span>
-          <span>집핏</span>
+          <img
+            src="/assets/aistudio/_________________b82f8036.png"
+            alt="ZIPFIT 집핏 아이콘"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover shrink-0 shadow-xs"
+          />
+          <span className="inline-flex items-baseline gap-1.5">
+            <span className="text-blue-700 dark:text-blue-400">ZIPFIT</span>
+            <span>집핏</span>
+          </span>
         </button>
       </div>
 
