@@ -74,6 +74,17 @@ async function startServer() {
     });
   });
 
+  // Public browser Google Maps JS key fallback when runtime env is injected after build
+  app.get('/api/config/maps', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const apiKey = (
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      ''
+    ).trim();
+    res.json({apiKey});
+  });
+
   app.get('/api/apartments/basic', async (req: Request, res: Response) => {
     const lawdCd =
       typeof req.query.lawdCd === 'string'

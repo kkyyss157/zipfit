@@ -19,7 +19,10 @@ import {RiskDiagnosticView} from './components/RiskDiagnosticView';
 import {CompareView} from './components/CompareView';
 import {SimpleCalculatorPopover} from './components/SimpleCalculatorPopover';
 
-const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
+const BUILD_TIME_API_KEY = (
+  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || ''
+).trim();
+const MAPS_LIBRARIES: string[] = ['places', 'marker', 'routes'];
 
 const DEFAULT_FINANCE_PROFILE: UserFinanceProfile = {
   cashMan: 30000, // 3억
@@ -64,6 +67,10 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
+  const [mapsApiKey, setMapsApiKey] = useState<string>(BUILD_TIME_API_KEY);
+  const [isResolvingMapsKey, setIsResolvingMapsKey] = useState<boolean>(
+    BUILD_TIME_API_KEY.length === 0
+  );
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
@@ -103,6 +110,28 @@ export default function App() {
   const [compareIds, setCompareIds] = useState<string[]>(() =>
     readStorage(STORAGE_KEYS.compareIds, [])
   );
+
+  // Resolve Google Maps browser key at runtime if build-time VITE env was empty
+  useEffect(() => {
+    if (BUILD_TIME_API_KEY.length > 0) return;
+    let cancelled = false;
+    fetch('/api/config/maps')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: {apiKey?: string} | null) => {
+        if (cancelled) return;
+        const resolved = typeof data?.apiKey === 'string' ? data.apiKey.trim() : '';
+        if (resolved) setMapsApiKey(resolved);
+      })
+      .catch(() => {
+        // Ignore network errors; fallback UI will notify missing key
+      })
+      .finally(() => {
+        if (!cancelled) setIsResolvingMapsKey(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Listen to global Demo Key quota events (Google Maps Case A)
   useEffect(() => {
@@ -243,12 +272,20 @@ export default function App() {
     setSidebarTab('filter');
   }, []);
 
+  if (isResolvingMapsKey) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-sm">
+        지도를 불러오는 중입니다...
+      </div>
+    );
+  }
+
   return (
     <APIProvider
-      apiKey={API_KEY}
+      apiKey={mapsApiKey}
       language="ko"
       region="KR"
-      libraries={['places', 'marker', 'routes']}
+      libraries={MAPS_LIBRARIES}
     >
       <div className="h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden transition-colors duration-200">
         {quotaExceeded && (
