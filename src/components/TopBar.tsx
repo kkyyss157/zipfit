@@ -5,10 +5,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  LogIn,
   Moon,
+  ShieldCheck,
   Sparkles,
   Sun,
 } from 'lucide-react';
+import type {User} from 'firebase/auth';
 import {ActiveTab} from '../types/housing';
 
 interface TopBarProps {
@@ -21,6 +24,9 @@ interface TopBarProps {
   onToggleSimpleCalc: () => void;
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
+  user: User | null;
+  onOpenAuthModal: () => void;
+  onOpenPrivacyPolicy: () => void;
 }
 
 interface ColoredNavItem {
@@ -41,6 +47,9 @@ export function TopBar({
   onToggleSimpleCalc,
   isDarkMode,
   onToggleDarkMode,
+  user,
+  onOpenAuthModal,
+  onOpenPrivacyPolicy,
 }: TopBarProps) {
   const navRef = useRef<HTMLElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -172,6 +181,44 @@ export function TopBar({
 
           <button
             type="button"
+            onClick={onOpenAuthModal}
+            title={user ? `${user.email ?? '내 계정'} 관리` : 'Google 또는 이메일 로그인'}
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              user
+                ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                : 'border-slate-300 dark:border-slate-700 bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500'
+            }`}
+          >
+            {user ? (
+              <>
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt="프로필"
+                    referrerPolicy="no-referrer"
+                    className="w-4 h-4 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <span className="w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                    {(user.displayName || user.email || 'U')
+                      .charAt(0)
+                      .toUpperCase()}
+                  </span>
+                )}
+                <span className="max-w-[72px] sm:max-w-[110px] truncate">
+                  {user.displayName || user.email?.split('@')[0] || '내 계정'}
+                </span>
+              </>
+            ) : (
+              <>
+                <LogIn className="w-3.5 h-3.5" />
+                <span>로그인</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleDarkMode}
             aria-pressed={isDarkMode}
             aria-label={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
@@ -286,6 +333,15 @@ export function TopBar({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenPrivacyPolicy}
+            title="개인정보 처리방침 보기"
+            className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+            <span>개인정보처리방침</span>
+          </button>
           <button
             type="button"
             onClick={() => {

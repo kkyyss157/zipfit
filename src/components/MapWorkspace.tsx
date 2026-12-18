@@ -109,7 +109,9 @@ interface MapWorkspaceProps {
   checklists: Record<string, ChecklistState>;
   onUpdateChecklist: (complexId: string, next: ChecklistState) => void;
   compareIds: string[];
-  onToggleCompare: (complexId: string) => void;
+  comparedComplexes: ApartmentComplex[];
+  onToggleCompare: (complexId: string, complex?: ApartmentComplex) => void;
+  onClearCompare: () => void;
   onOpenCompareView: () => void;
   favoriteIds: string[];
   favoriteComplexes: ApartmentComplex[];
@@ -296,7 +298,9 @@ export function MapWorkspace({
   checklists,
   onUpdateChecklist,
   compareIds,
+  comparedComplexes,
   onToggleCompare,
+  onClearCompare,
   onOpenCompareView,
   favoriteIds,
   favoriteComplexes,
@@ -318,6 +322,8 @@ export function MapWorkspace({
     'closed' | 'half' | 'full'
   >('closed');
   const [isTabletSidebarCollapsed, setIsTabletSidebarCollapsed] =
+    useState<boolean>(false);
+  const [isComparePopoverOpen, setIsComparePopoverOpen] =
     useState<boolean>(false);
 
   // Complexes dynamically added via direct map search jump
@@ -1336,6 +1342,7 @@ export function MapWorkspace({
   const selectedComplex = useMemo(
     () =>
       activeComplexes.find((c) => c.id === selectedComplexId) ??
+      comparedComplexes.find((c) => c.id === selectedComplexId) ??
       favoriteComplexes.find((c) => c.id === selectedComplexId) ??
       pinnedSearchComplexes.find((c) => c.id === selectedComplexId) ??
       NATIONWIDE_PRESALE_COMPLEXES.find((c) => c.id === selectedComplexId) ??
@@ -1343,12 +1350,19 @@ export function MapWorkspace({
       null,
     [
       activeComplexes,
+      comparedComplexes,
       favoriteComplexes,
       pinnedSearchComplexes,
       complexes,
       selectedComplexId,
     ]
   );
+
+  useEffect(() => {
+    if (comparedComplexes.length === 0) {
+      setIsComparePopoverOpen(false);
+    }
+  }, [comparedComplexes.length]);
 
   // Zoom-level spatial clustering to prevent marker overlap
   const markerRenderPlan = useMemo(() => {
@@ -3712,20 +3726,115 @@ export function MapWorkspace({
             </div>
           )}
 
-          {/* Bottom Floating Compare Bar (only shown when user has pinned complexes) */}
-          {compareIds.length > 0 && (
-            <div className="absolute bottom-[74px] md:bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
-              <span className="text-xs font-medium whitespace-nowrap tabular-nums">
-                후보 단지 <strong>{compareIds.length}/4</strong>개 선택됨
-              </span>
-              <button
-                type="button"
-                onClick={onOpenCompareView}
-                className="px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5" />
-                한눈에 비교하기
-              </button>
+          {/* Bottom Floating Compare Bar (only shown when resolved compared complexes exist) */}
+          {comparedComplexes.length > 0 && (
+            <div className="absolute bottom-[74px] md:bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[calc(100%-1.25rem)]">
+              {isComparePopoverOpen && (
+                <div className="w-[300px] sm:w-[340px] max-w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
+                  <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold tabular-nums">
+                      선택된 비교 후보 ({comparedComplexes.length}/4)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearCompare();
+                          setIsComparePopoverOpen(false);
+                        }}
+                        className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                      >
+                        전체 삭제
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsComparePopoverOpen(false)}
+                        aria-label="비교 후보 목록 닫기"
+                        className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+                    {comparedComplexes.map((c) => {
+                      const ov = overrides[c.id];
+                      const effectiveSale = ov?.salePriceMan ?? c.salePriceMan;
+                      return (
+                        <div
+                          key={c.id}
+                          className="px-3.5 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectComplex(c);
+                              setIsComparePopoverOpen(false);
+                            }}
+                            className="min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate hover:text-blue-600 dark:hover:text-blue-400">
+                              {c.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                              {c.dongName || extractDongLabel(c.address)} ·{' '}
+                              {c.isPresale ? '분양' : '매'}{' '}
+                              {formatEok(effectiveSale, true)}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onToggleCompare(c.id, c)}
+                            aria-label={`${c.name} 비교 후보에서 삭제`}
+                            title="삭제"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 shrink-0 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white pl-3 pr-2 py-2 rounded-xl shadow-lg flex items-center gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsComparePopoverOpen((prev) => !prev)}
+                  className="text-xs font-medium whitespace-nowrap tabular-nums inline-flex items-center gap-1 hover:text-blue-300 transition-colors cursor-pointer"
+                  title="선택된 후보 단지 보기"
+                >
+                  <span>
+                    후보 단지 <strong>{comparedComplexes.length}/4</strong>개 선택됨
+                  </span>
+                  {isComparePopoverOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCompareView}
+                  className="px-3 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  한눈에 비교하기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearCompare();
+                    setIsComparePopoverOpen(false);
+                  }}
+                  aria-label="선택된 후보 단지 전체 삭제"
+                  title="전체 삭제"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/80 transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
         </main>
@@ -3752,7 +3861,7 @@ export function MapWorkspace({
             }
             onUpdateChecklist={onUpdateChecklist}
             isCompared={compareIds.includes(selectedComplex.id)}
-            onToggleCompare={onToggleCompare}
+            onToggleCompare={(id) => onToggleCompare(id, selectedComplex)}
             isFavorite={favoriteIds.includes(selectedComplex.id)}
             onToggleFavorite={onToggleFavorite}
             onShareComplex={onShareComplex}

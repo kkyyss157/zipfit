@@ -1,0 +1,415 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidFinanceProfile(fp) {
+      return fp is map &&
+        fp.keys().hasAll([
+          'cashMan',
+          'annualIncomeMan',
+          'existingDebtMonthlyMan',
+          'isFirstTimeBuyer',
+          'mortgageRate',
+          'jeonseRate',
+          'ltvLimitPct',
+          'applyStressDsr',
+          'stressDsrStage',
+          'stressDsrRegion',
+          'stressDsrRateType',
+          'loanYears'
+        ]) &&
+        fp.keys().hasOnly([
+          'cashMan',
+          'annualIncomeMan',
+          'existingDebtMonthlyMan',
+          'dsrLimitPct',
+          'isFirstTimeBuyer',
+          'mortgageRate',
+          'jeonseRate',
+          'selectedBankId',
+          'ltvLimitPct',
+          'applyStressDsr',
+          'stressDsrStage',
+          'stressDsrRegion',
+          'stressDsrRateType',
+          'loanYears'
+        ]) &&
+        fp.cashMan is number && fp.cashMan >= 0 && fp.cashMan <= 5000000 &&
+        fp.annualIncomeMan is number && fp.annualIncomeMan >= 0 && fp.annualIncomeMan <= 1000000 &&
+        fp.existingDebtMonthlyMan is number && fp.existingDebtMonthlyMan >= 0 && fp.existingDebtMonthlyMan <= 100000 &&
+        (!('dsrLimitPct' in fp) || (fp.dsrLimitPct is number && fp.dsrLimitPct >= 10 && fp.dsrLimitPct <= 100)) &&
+        fp.isFirstTimeBuyer is bool &&
+        fp.mortgageRate is number && fp.mortgageRate >= 0 && fp.mortgageRate <= 30 &&
+        fp.jeonseRate is number && fp.jeonseRate >= 0 && fp.jeonseRate <= 30 &&
+        (!('selectedBankId' in fp) || (fp.selectedBankId is string && fp.selectedBankId.size() <= 64)) &&
+        fp.ltvLimitPct is number && fp.ltvLimitPct >= 0 && fp.ltvLimitPct <= 100 &&
+        fp.applyStressDsr is bool &&
+        fp.stressDsrStage is string && fp.stressDsrStage.size() <= 16 && fp.stressDsrStage in ['none', 'stage1', 'stage2', 'stage3'] &&
+        fp.stressDsrRegion is string && fp.stressDsrRegion.size() <= 16 && fp.stressDsrRegion in ['metro', 'non_metro'] &&
+        fp.stressDsrRateType is string && fp.stressDsrRateType.size() <= 16 && fp.stressDsrRateType in ['variable', 'mixed', 'periodic'] &&
+        fp.loanYears is number && fp.loanYears >= 5 && fp.loanYears <= 50;
+    }
+
+    function isValidWorkplace(wp) {
+      return wp == null || (
+        wp is map &&
+        wp.keys().hasAll(['id', 'label', 'address', 'lat', 'lng']) &&
+        wp.keys().hasOnly(['id', 'label', 'address', 'lat', 'lng']) &&
+        wp.id is string && wp.id.size() >= 1 && wp.id.size() <= 128 &&
+        wp.label is string && wp.label.size() >= 1 && wp.label.size() <= 120 &&
+        wp.address is string && wp.address.size() <= 200 &&
+        wp.lat is number && wp.lat >= 32 && wp.lat <= 40 &&
+        wp.lng is number && wp.lng >= 123 && wp.lng <= 133
+      );
+    }
+
+    function isValidCommuteConfig(cc) {
+      return cc is map &&
+        cc.keys().hasAll([
+          'workplace1',
+          'workplace2',
+          'enablePartner',
+          'maxCommuteMinutes',
+          'onlyWithinBudgetAndCommute'
+        ]) &&
+        cc.keys().hasOnly([
+          'workplace1',
+          'workplace2',
+          'enablePartner',
+          'maxCommuteMinutes',
+          'onlyWithinBudgetAndCommute'
+        ]) &&
+        isValidWorkplace(cc.workplace1) &&
+        isValidWorkplace(cc.workplace2) &&
+        cc.enablePartner is bool &&
+        cc.maxCommuteMinutes is number && cc.maxCommuteMinutes >= 5 && cc.maxCommuteMinutes <= 240 &&
+        cc.onlyWithinBudgetAndCommute is bool;
+    }
+
+    function isValidUserAccount(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'provider',
+          'privacyAccepted',
+          'privacyAcceptedVersion',
+          'dealMode',
+          'selectedDistrictId',
+          'financeProfile',
+          'commuteConfig',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'provider',
+          'privacyAccepted',
+          'privacyAcceptedVersion',
+          'dealMode',
+          'selectedDistrictId',
+          'financeProfile',
+          'commuteConfig',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.email == request.auth.token.email &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.provider is string && data.provider.size() <= 20 && data.provider in ['google', 'password'] &&
+        data.privacyAccepted is bool && data.privacyAccepted == true &&
+        data.privacyAcceptedVersion is string && data.privacyAcceptedVersion.size() <= 20 && data.privacyAcceptedVersion.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.dealMode is string && data.dealMode.size() <= 16 && data.dealMode in ['presale', 'both', 'buy', 'jeonse'] &&
+        data.selectedDistrictId is string && data.selectedDistrictId.size() <= 32 && data.selectedDistrictId.matches('^[0-9]{2}::(?:ALL|[0-9]{5})$') &&
+        isValidFinanceProfile(data.financeProfile) &&
+        isValidCommuteConfig(data.commuteConfig) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidComplexSnapshot(snap) {
+      return snap is map &&
+        snap.keys().hasAll([
+          'id',
+          'districtId',
+          'name',
+          'address',
+          'lat',
+          'lng',
+          'areaPyeong',
+          'areaSqm',
+          'households',
+          'builtYear',
+          'parkingPerUnit',
+          'salePriceMan',
+          'jeonsePriceMan',
+          'oneYearChangePct',
+          'monthlyMaintenanceMan',
+          'twoYearSupplyPct',
+          'priorMortgageMan'
+        ]) &&
+        snap.keys().hasOnly([
+          'id',
+          'districtId',
+          'name',
+          'address',
+          'lat',
+          'lng',
+          'areaPyeong',
+          'areaSqm',
+          'households',
+          'builtYear',
+          'parkingPerUnit',
+          'salePriceMan',
+          'jeonsePriceMan',
+          'oneYearChangePct',
+          'monthlyMaintenanceMan',
+          'twoYearSupplyPct',
+          'priorMortgageMan',
+          'dataSource',
+          'latestSaleDate',
+          'latestJeonseDate',
+          'saleCount',
+          'jeonseCount',
+          'matchedMolitName',
+          'dongName',
+          'isSaleVerified',
+          'isJeonseVerified',
+          'isBuiltYearVerified',
+          'isHouseholdsVerified',
+          'isParkingVerified',
+          'isLivePresalePlace',
+          'isPresale',
+          'presaleStage',
+          'presaleSchedule',
+          'developer',
+          'sidoCode'
+        ]) &&
+        snap.id is string && snap.id.size() >= 1 && snap.id.size() <= 128 &&
+        snap.districtId is string && snap.districtId.size() >= 1 && snap.districtId.size() <= 32 &&
+        snap.name is string && snap.name.size() >= 1 && snap.name.size() <= 120 &&
+        snap.address is string && snap.address.size() <= 200 &&
+        snap.lat is number && snap.lat >= 32 && snap.lat <= 40 &&
+        snap.lng is number && snap.lng >= 123 && snap.lng <= 133 &&
+        snap.areaPyeong is number && snap.areaPyeong >= 0 && snap.areaPyeong <= 300 &&
+        snap.areaSqm is number && snap.areaSqm >= 0 && snap.areaSqm <= 1000 &&
+        snap.households is number && snap.households >= 0 && snap.households <= 50000 &&
+        snap.builtYear is number && snap.builtYear >= 0 && snap.builtYear <= 2050 &&
+        snap.parkingPerUnit is number && snap.parkingPerUnit >= 0 && snap.parkingPerUnit <= 20 &&
+        snap.salePriceMan is number && snap.salePriceMan >= 0 && snap.salePriceMan <= 5000000 &&
+        snap.jeonsePriceMan is number && snap.jeonsePriceMan >= 0 && snap.jeonsePriceMan <= 5000000 &&
+        snap.oneYearChangePct is number && snap.oneYearChangePct >= -100 && snap.oneYearChangePct <= 500 &&
+        snap.monthlyMaintenanceMan is number && snap.monthlyMaintenanceMan >= 0 && snap.monthlyMaintenanceMan <= 1000 &&
+        snap.twoYearSupplyPct is number && snap.twoYearSupplyPct >= 0 && snap.twoYearSupplyPct <= 100 &&
+        snap.priorMortgageMan is number && snap.priorMortgageMan >= 0 && snap.priorMortgageMan <= 5000000 &&
+        (!('dataSource' in snap) || (snap.dataSource is string && snap.dataSource.size() <= 20 && snap.dataSource in ['molit', 'simulation'])) &&
+        (!('latestSaleDate' in snap) || (snap.latestSaleDate is string && snap.latestSaleDate.size() <= 32)) &&
+        (!('latestJeonseDate' in snap) || (snap.latestJeonseDate is string && snap.latestJeonseDate.size() <= 32)) &&
+        (!('saleCount' in snap) || (snap.saleCount is number && snap.saleCount >= 0 && snap.saleCount <= 10000)) &&
+        (!('jeonseCount' in snap) || (snap.jeonseCount is number && snap.jeonseCount >= 0 && snap.jeonseCount <= 10000)) &&
+        (!('matchedMolitName' in snap) || (snap.matchedMolitName is string && snap.matchedMolitName.size() <= 120)) &&
+        (!('dongName' in snap) || (snap.dongName is string && snap.dongName.size() <= 60)) &&
+        (!('isSaleVerified' in snap) || snap.isSaleVerified is bool) &&
+        (!('isJeonseVerified' in snap) || snap.isJeonseVerified is bool) &&
+        (!('isBuiltYearVerified' in snap) || snap.isBuiltYearVerified is bool) &&
+        (!('isHouseholdsVerified' in snap) || snap.isHouseholdsVerified is bool) &&
+        (!('isParkingVerified' in snap) || snap.isParkingVerified is bool) &&
+        (!('isLivePresalePlace' in snap) || snap.isLivePresalePlace is bool) &&
+        (!('isPresale' in snap) || snap.isPresale is bool) &&
+        (!('presaleStage' in snap) || (snap.presaleStage is string && snap.presaleStage.size() <= 20)) &&
+        (!('presaleSchedule' in snap) || (snap.presaleSchedule is string && snap.presaleSchedule.size() <= 160)) &&
+        (!('developer' in snap) || (snap.developer is string && snap.developer.size() <= 80)) &&
+        (!('sidoCode' in snap) || (snap.sidoCode is string && snap.sidoCode.size() <= 8));
+    }
+
+    function isValidOverride(ov) {
+      return ov == null || (
+        ov is map &&
+        ov.keys().hasOnly([
+          'salePriceMan',
+          'jeonsePriceMan',
+          'priorMortgageMan',
+          'monthlyMaintenanceMan'
+        ]) &&
+        (!('salePriceMan' in ov) || (ov.salePriceMan is number && ov.salePriceMan >= 0 && ov.salePriceMan <= 5000000)) &&
+        (!('jeonsePriceMan' in ov) || (ov.jeonsePriceMan is number && ov.jeonsePriceMan >= 0 && ov.jeonsePriceMan <= 5000000)) &&
+        (!('priorMortgageMan' in ov) || (ov.priorMortgageMan is number && ov.priorMortgageMan >= 0 && ov.priorMortgageMan <= 5000000)) &&
+        (!('monthlyMaintenanceMan' in ov) || (ov.monthlyMaintenanceMan is number && ov.monthlyMaintenanceMan >= 0 && ov.monthlyMaintenanceMan <= 1000))
+      );
+    }
+
+    function isValidChecklist(ck) {
+      return ck == null || (
+        ck is map &&
+        ck.keys().hasAll(['sunlight', 'noise', 'parking', 'slope', 'schoolAndTransit', 'memo']) &&
+        ck.keys().hasOnly(['sunlight', 'noise', 'parking', 'slope', 'schoolAndTransit', 'memo']) &&
+        ck.sunlight is bool &&
+        ck.noise is bool &&
+        ck.parking is bool &&
+        ck.slope is bool &&
+        ck.schoolAndTransit is bool &&
+        ck.memo is string && ck.memo.size() <= 1000
+      );
+    }
+
+    function isValidSavedComplex(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'uid',
+          'complexId',
+          'isFavorite',
+          'isCompared',
+          'complexSnapshot',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'complexId',
+          'isFavorite',
+          'isCompared',
+          'complexSnapshot',
+          'override',
+          'checklist',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.complexId is string && data.complexId.size() >= 1 && data.complexId.size() <= 128 &&
+        data.isFavorite is bool &&
+        data.isCompared is bool &&
+        isValidComplexSnapshot(data.complexSnapshot) &&
+        (!('override' in data) || isValidOverride(data.override)) &&
+        (!('checklist' in data) || isValidChecklist(data.checklist)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII strictly isolated to owner) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update housing preferences and profile
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'privacyAccepted',
+            'privacyAcceptedVersion',
+            'dealMode',
+            'selectedDistrictId',
+            'financeProfile',
+            'commuteConfig',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // --- Subcollection: /users/{userId}/savedComplexes/{complexDocId} ---
+      match /savedComplexes/{complexDocId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(complexDocId) &&
+          isOwner(userId) &&
+          existing().uid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isSignedIn() &&
+          isValidId(userId) &&
+          isOwner(userId) &&
+          resource.data.uid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(complexDocId) &&
+          isOwner(userId) &&
+          isValidSavedComplex(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(complexDocId) &&
+          isOwner(userId) &&
+          isValidSavedComplex(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().complexId == existing().complexId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (
+            // Action: Sync saved state, snapshot, price override, or checklist
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isFavorite',
+              'isCompared',
+              'complexSnapshot',
+              'override',
+              'checklist',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(complexDocId) &&
+          isOwner(userId) &&
+          existing().uid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+  }
+}

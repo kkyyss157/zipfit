@@ -8,9 +8,11 @@ import {
   Receipt,
   ShieldCheck,
   Sparkles,
+  User as UserIcon,
   Wallet,
   X,
 } from 'lucide-react';
+import type {User} from 'firebase/auth';
 import {ActiveTab} from '../types/housing';
 
 interface MobileBottomNavProps {
@@ -21,6 +23,9 @@ interface MobileBottomNavProps {
   isSimpleCalcOpen: boolean;
   onToggleSimpleCalc: () => void;
   onOpenOnboarding: () => void;
+  user: User | null;
+  onOpenAuthModal: () => void;
+  onOpenPrivacyPolicy: () => void;
 }
 
 export function MobileBottomNav({
@@ -31,6 +36,9 @@ export function MobileBottomNav({
   isSimpleCalcOpen,
   onToggleSimpleCalc,
   onOpenOnboarding,
+  user,
+  onOpenAuthModal,
+  onOpenPrivacyPolicy,
 }: MobileBottomNavProps) {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
 
@@ -140,6 +148,42 @@ export function MobileBottomNav({
                   <div className="text-xs font-bold">3단계 빠른 설정</div>
                   <div className="text-[10px] text-blue-700/80 dark:text-blue-300/80">
                     예산·직장 재설정
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAuthModal();
+                  setIsMoreOpen(false);
+                }}
+                className="min-h-[56px] p-3 rounded-xl border bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-left flex items-center gap-2.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <UserIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">
+                    {user ? '내 계정 · 탈퇴' : '로그인 · 회원가입'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {user ? user.email || '동기화 중' : 'Google · 모든 이메일'}
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenPrivacyPolicy();
+                  setIsMoreOpen(false);
+                }}
+                className="min-h-[56px] p-3 rounded-xl border bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-left flex items-center gap-2.5 text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
+                <ShieldCheck className="w-5 h-5 text-slate-600 dark:text-slate-300 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold">개인정보 처리방침</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    수집·파기 안내
                   </div>
                 </div>
               </button>

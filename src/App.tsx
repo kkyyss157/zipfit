@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ActiveTab,
   ApartmentComplex,
@@ -28,6 +28,14 @@ import {SimpleCalculatorPopover} from './components/SimpleCalculatorPopover';
 import {MobileBottomNav} from './components/MobileBottomNav';
 import {OnboardingModal} from './components/OnboardingModal';
 import {ShareModal} from './components/ShareModal';
+import {AuthAccountModal} from './components/AuthAccountModal';
+import {PrivacyPolicyModal} from './components/PrivacyPolicyModal';
+import {useAuth} from './contexts/AuthContext';
+import {
+  loadUserCloudData,
+  upsertSavedComplexDoc,
+  upsertUserAccountDoc,
+} from './services/userCloudSync';
 
 const BUILD_TIME_KAKAO_JS_KEY = (
   (import.meta.env.VITE_KAKAO_MAP_APP_KEY as string) || ''
@@ -64,6 +72,7 @@ const STORAGE_KEYS = {
   overrides: 'zipfit_complex_overrides_v1',
   checklists: 'zipfit_complex_checklists_v1',
   compareIds: 'zipfit_compare_ids_v1',
+  compareSnapshots: 'zipfit_compare_snapshots_v1',
   favoriteIds: 'zipfit_favorite_ids_v1',
   favoriteSnapshots: 'zipfit_favorite_snapshots_v1',
   onboardingDone: 'zipfit_onboarding_done_v1',
@@ -164,15 +173,46 @@ export default function App() {
   const [checklists, setChecklists] = useState<Record<string, ChecklistState>>(
     () => readStorage(STORAGE_KEYS.checklists, {})
   );
-  const [compareIds, setCompareIds] = useState<string[]>(() =>
-    readStorage(STORAGE_KEYS.compareIds, [])
-  );
+  const [compareSnapshots, setCompareSnapshots] = useState<
+    Record<string, ApartmentComplex>
+  >(() => readStorage(STORAGE_KEYS.compareSnapshots, {}));
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
     readStorage(STORAGE_KEYS.favoriteIds, [])
   );
   const [favoriteSnapshots, setFavoriteSnapshots] = useState<
     Record<string, ApartmentComplex>
   >(() => readStorage(STORAGE_KEYS.favoriteSnapshots, {}));
+  const [compareIds, setCompareIds] = useState<string[]>(() => {
+    const rawIds = readStorage<string[]>(STORAGE_KEYS.compareIds, []);
+    const savedCompareSnaps = readStorage<Record<string, ApartmentComplex>>(
+      STORAGE_KEYS.compareSnapshots,
+      {}
+    );
+    const savedFavSnaps = readStorage<Record<string, ApartmentComplex>>(
+      STORAGE_KEYS.favoriteSnapshots,
+      {}
+    );
+    const presaleIdSet = new Set(NATIONWIDE_PRESALE_COMPLEXES.map((c) => c.id));
+    return rawIds.filter(
+      (id) =>
+        Boolean(savedCompareSnaps[id]) ||
+        Boolean(savedFavSnaps[id]) ||
+        presaleIdSet.has(id)
+    );
+  });
+
+  const {user, authReady} = useAuth();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'unverified' | 'error'
+  >('idle');
+
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const isHydratingCloudRef = useRef<boolean>(false);
+  const complexSyncTimersRef = useRef<
+    Record<string, ReturnType<typeof setTimeout>>
+  >({});
 
   const [shareModal, setShareModal] = useState<{
     title: string;
@@ -271,10 +311,14 @@ export default function App() {
         STORAGE_KEYS.compareIds,
         JSON.stringify(compareIds)
       );
+      window.localStorage.setItem(
+        STORAGE_KEYS.compareSnapshots,
+        JSON.stringify(compareSnapshots)
+      );
     } catch {
       // Ignore quota errors
     }
-  }, [compareIds]);
+  }, [compareIds, compareSnapshots]);
 
   useEffect(() => {
     try {
@@ -300,6 +344,9 @@ export default function App() {
 
   const allKnownComplexes = useMemo(() => {
     const mapById: Record<string, ApartmentComplex> = {};
+    Object.values(compareSnapshots).forEach((item) => {
+      mapById[item.id] = item;
+    });
     Object.values(favoriteSnapshots).forEach((item) => {
       mapById[item.id] = item;
     });
@@ -312,14 +359,14 @@ export default function App() {
       });
     });
     return mapById;
-  }, [complexesByDistrict, favoriteSnapshots]);
+  }, [complexesByDistrict, favoriteSnapshots, compareSnapshots]);
 
   const comparedComplexes = useMemo(
     () =>
       compareIds
-        .map((id) => allKnownComplexes[id])
+        .map((id) => allKnownComplexes[id] ?? compareSnapshots[id])
         .filter((item): item is ApartmentComplex => Boolean(item)),
-    [compareIds, allKnownComplexes]
+    [compareIds, allKnownComplexes, compareSnapshots]
   );
 
   const favoriteComplexes = useMemo(
@@ -330,14 +377,280 @@ export default function App() {
     [favoriteIds, allKnownComplexes, favoriteSnapshots]
   );
 
+  const latestStateRef = useRef({
+    profile,
+    commute,
+    dealMode,
+    selectedDistrictId,
+    favoriteIds,
+    favoriteSnapshots,
+    compareIds,
+    compareSnapshots,
+    overrides,
+    checklists,
+    allKnownComplexes,
+  });
+  latestStateRef.current = {
+    profile,
+    commute,
+    dealMode,
+    selectedDistrictId,
+    favoriteIds,
+    favoriteSnapshots,
+    compareIds,
+    compareSnapshots,
+    overrides,
+    checklists,
+    allKnownComplexes,
+  };
+
+  const clearPendingComplexTimers = useCallback(() => {
+    Object.values(complexSyncTimersRef.current).forEach((timerId) => {
+      clearTimeout(timerId);
+    });
+    complexSyncTimersRef.current = {};
+  }, []);
+
+  // Hydrate or seed user cloud data once authenticated and email-verified
+  useEffect(() => {
+    if (!authReady) return;
+    clearPendingComplexTimers();
+
+    if (!user) {
+      cloudHydratedUidRef.current = null;
+      isHydratingCloudRef.current = false;
+      setCloudSyncStatus('idle');
+      return;
+    }
+
+    if (!user.emailVerified) {
+      cloudHydratedUidRef.current = null;
+      isHydratingCloudRef.current = false;
+      setCloudSyncStatus('unverified');
+      return;
+    }
+
+    let cancelled = false;
+    setCloudSyncStatus('syncing');
+
+    const hydrate = async () => {
+      try {
+        const cloud = await loadUserCloudData(user.uid);
+        if (cancelled) return;
+
+        if (cloud.hasProfileDoc) {
+          isHydratingCloudRef.current = true;
+          if (cloud.financeProfile) {
+            setProfile({
+              ...DEFAULT_FINANCE_PROFILE,
+              ...cloud.financeProfile,
+            });
+          }
+          if (cloud.commuteConfig) {
+            setCommute({
+              ...DEFAULT_COMMUTE_CONFIG,
+              ...cloud.commuteConfig,
+            });
+          }
+          if (cloud.dealMode && !initialSharedLink?.dealMode) {
+            setDealMode(cloud.dealMode);
+          }
+          if (cloud.selectedDistrictId && !initialSharedLink?.districtId) {
+            setSelectedDistrictId(cloud.selectedDistrictId);
+          }
+          setFavoriteIds(cloud.favoriteIds);
+          setFavoriteSnapshots(cloud.favoriteSnapshots);
+          setCompareIds(cloud.compareIds);
+          setCompareSnapshots(cloud.compareSnapshots);
+          setOverrides(cloud.overrides);
+          setChecklists(cloud.checklists);
+          cloudHydratedUidRef.current = user.uid;
+          setCloudSyncStatus('synced');
+          setTimeout(() => {
+            isHydratingCloudRef.current = false;
+          }, 50);
+        } else {
+          const snap = latestStateRef.current;
+          await upsertUserAccountDoc(user, {
+            financeProfile: snap.profile,
+            commuteConfig: snap.commute,
+            dealMode: snap.dealMode,
+            selectedDistrictId: snap.selectedDistrictId,
+          });
+          if (cancelled) return;
+
+          const localIds = Array.from(
+            new Set([
+              ...snap.favoriteIds,
+              ...snap.compareIds,
+              ...Object.keys(snap.overrides),
+              ...Object.keys(snap.checklists),
+            ])
+          ).slice(0, 40);
+
+          for (const cid of localIds) {
+            if (cancelled) return;
+            const complexObj =
+              snap.allKnownComplexes[cid] ??
+              snap.favoriteSnapshots[cid] ??
+              snap.compareSnapshots[cid];
+            if (!complexObj) continue;
+            await upsertSavedComplexDoc(user, complexObj, {
+              isFavorite: snap.favoriteIds.includes(cid),
+              isCompared: snap.compareIds.includes(cid),
+              override: snap.overrides[cid],
+              checklist: snap.checklists[cid],
+            });
+          }
+
+          if (!cancelled) {
+            cloudHydratedUidRef.current = user.uid;
+            setCloudSyncStatus('synced');
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          isHydratingCloudRef.current = false;
+          setCloudSyncStatus('error');
+        }
+      }
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    user,
+    user?.uid,
+    user?.emailVerified,
+    clearPendingComplexTimers,
+    initialSharedLink,
+  ]);
+
+  // Debounced preference write to Firestore (1500ms)
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !user.emailVerified ||
+      cloudHydratedUidRef.current !== user.uid ||
+      isHydratingCloudRef.current
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (isHydratingCloudRef.current || cloudHydratedUidRef.current !== user.uid) {
+        return;
+      }
+      setCloudSyncStatus('syncing');
+      void upsertUserAccountDoc(user, {
+        financeProfile: profile,
+        commuteConfig: commute,
+        dealMode,
+        selectedDistrictId,
+      })
+        .then(() => setCloudSyncStatus('synced'))
+        .catch(() => setCloudSyncStatus('error'));
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [authReady, user, profile, commute, dealMode, selectedDistrictId]);
+
+  // Cleanup timers on unmount
+  useEffect(() => clearPendingComplexTimers, [clearPendingComplexTimers]);
+
+  const scheduleComplexSync = useCallback(
+    (
+      complexId: string,
+      options: {
+        snapshot?: ApartmentComplex;
+        isFavorite?: boolean;
+        isCompared?: boolean;
+        override?: ComplexOverride | null;
+        checklist?: ChecklistState | null;
+        delayMs?: number;
+      }
+    ) => {
+      if (
+        !user ||
+        !user.emailVerified ||
+        cloudHydratedUidRef.current !== user.uid ||
+        isHydratingCloudRef.current
+      ) {
+        return;
+      }
+
+      const existingTimer = complexSyncTimersRef.current[complexId];
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+      }
+
+      const delay = options.delayMs ?? 300;
+      complexSyncTimersRef.current[complexId] = setTimeout(() => {
+        delete complexSyncTimersRef.current[complexId];
+        if (cloudHydratedUidRef.current !== user.uid) return;
+
+        const snap = latestStateRef.current;
+        const complexObj =
+          options.snapshot ??
+          snap.allKnownComplexes[complexId] ??
+          snap.favoriteSnapshots[complexId] ??
+          snap.compareSnapshots[complexId];
+        if (!complexObj) return;
+
+        const isFavorite =
+          options.isFavorite !== undefined
+            ? options.isFavorite
+            : snap.favoriteIds.includes(complexId);
+        const isCompared =
+          options.isCompared !== undefined
+            ? options.isCompared
+            : snap.compareIds.includes(complexId);
+        const override =
+          options.override !== undefined
+            ? options.override ?? undefined
+            : snap.overrides[complexId];
+        const checklist =
+          options.checklist !== undefined
+            ? options.checklist ?? undefined
+            : snap.checklists[complexId];
+
+        setCloudSyncStatus('syncing');
+        void upsertSavedComplexDoc(user, complexObj, {
+          isFavorite,
+          isCompared,
+          override,
+          checklist,
+        })
+          .then(() => setCloudSyncStatus('synced'))
+          .catch(() => setCloudSyncStatus('error'));
+      }, delay);
+    },
+    [user]
+  );
+
   const handleComplexesLoaded = useCallback(
     (districtId: string, items: ApartmentComplex[]) => {
       setComplexesByDistrict((prev) => ({
         ...prev,
         [districtId]: items,
       }));
-      // Refresh cached snapshots for any favorited complexes that were just reloaded with fresh MOLIT data
+      // Refresh cached snapshots for any favorited or compared complexes that were just reloaded with fresh MOLIT data
       setFavoriteSnapshots((prev) => {
+        let changed = false;
+        const next = {...prev};
+        items.forEach((item) => {
+          if (prev[item.id]) {
+            next[item.id] = item;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+      setCompareSnapshots((prev) => {
         let changed = false;
         const next = {...prev};
         items.forEach((item) => {
@@ -363,8 +676,12 @@ export default function App() {
         }
         return copy;
       });
+      scheduleComplexSync(complexId, {
+        override: next ?? null,
+        delayMs: 1000,
+      });
     },
-    []
+    [scheduleComplexSync]
   );
 
   const handleUpdateChecklist = useCallback(
@@ -373,34 +690,133 @@ export default function App() {
         ...prev,
         [complexId]: next,
       }));
+      scheduleComplexSync(complexId, {
+        checklist: next,
+        delayMs: 1000,
+      });
     },
-    []
+    [scheduleComplexSync]
   );
 
-  const handleToggleCompare = useCallback((complexId: string) => {
-    setCompareIds((prev) => {
-      if (prev.includes(complexId)) {
-        return prev.filter((id) => id !== complexId);
-      }
-      if (prev.length >= 4) {
-        return [...prev.slice(1), complexId];
-      }
-      return [...prev, complexId];
-    });
-  }, []);
+  const handleToggleCompare = useCallback(
+    (complexId: string, complexSnapshot?: ApartmentComplex) => {
+      const resolved = complexSnapshot ?? allKnownComplexes[complexId];
+      const prevIds = latestStateRef.current.compareIds;
+      const wasCompared = prevIds.includes(complexId);
+      const evictedId = !wasCompared && prevIds.length >= 4 ? prevIds[0] : null;
+      const evictedSnap = evictedId
+        ? latestStateRef.current.compareSnapshots[evictedId] ??
+          allKnownComplexes[evictedId]
+        : undefined;
 
-  const handleToggleFavorite = useCallback((complex: ApartmentComplex) => {
-    setFavoriteIds((prev) => {
-      if (prev.includes(complex.id)) {
-        return prev.filter((id) => id !== complex.id);
+      setCompareIds((prev) => {
+        let nextIds: string[];
+        if (prev.includes(complexId)) {
+          nextIds = prev.filter((id) => id !== complexId);
+        } else if (prev.length >= 4) {
+          nextIds = [...prev.slice(1), complexId];
+        } else {
+          nextIds = [...prev, complexId];
+        }
+
+        setCompareSnapshots((prevSnaps) => {
+          const nextSnaps: Record<string, ApartmentComplex> = {};
+          nextIds.forEach((id) => {
+            if (id === complexId && resolved) {
+              nextSnaps[id] = resolved;
+            } else if (prevSnaps[id]) {
+              nextSnaps[id] = prevSnaps[id];
+            } else if (allKnownComplexes[id]) {
+              nextSnaps[id] = allKnownComplexes[id];
+            }
+          });
+          return nextSnaps;
+        });
+
+        return nextIds;
+      });
+
+      scheduleComplexSync(complexId, {
+        snapshot: resolved,
+        isCompared: !wasCompared,
+        delayMs: 250,
+      });
+      if (evictedId) {
+        scheduleComplexSync(evictedId, {
+          snapshot: evictedSnap,
+          isCompared: false,
+          delayMs: 250,
+        });
       }
-      return [complex.id, ...prev];
+    },
+    [allKnownComplexes, scheduleComplexSync]
+  );
+
+  const handleClearCompare = useCallback(() => {
+    const prevIds = latestStateRef.current.compareIds;
+    const prevSnaps = latestStateRef.current.compareSnapshots;
+    setCompareIds([]);
+    setCompareSnapshots({});
+    prevIds.forEach((id) => {
+      scheduleComplexSync(id, {
+        snapshot: prevSnaps[id] ?? latestStateRef.current.allKnownComplexes[id],
+        isCompared: false,
+        delayMs: 250,
+      });
     });
-    setFavoriteSnapshots((prev) => ({
-      ...prev,
-      [complex.id]: complex,
-    }));
-  }, []);
+  }, [scheduleComplexSync]);
+
+  const handleToggleFavorite = useCallback(
+    (complex: ApartmentComplex) => {
+      const wasFav = latestStateRef.current.favoriteIds.includes(complex.id);
+      setFavoriteIds((prev) => {
+        if (prev.includes(complex.id)) {
+          return prev.filter((id) => id !== complex.id);
+        }
+        return [complex.id, ...prev];
+      });
+      setFavoriteSnapshots((prev) => ({
+        ...prev,
+        [complex.id]: complex,
+      }));
+      scheduleComplexSync(complex.id, {
+        snapshot: complex,
+        isFavorite: !wasFav,
+        delayMs: 250,
+      });
+    },
+    [scheduleComplexSync]
+  );
+
+  const handleAccountDeleted = useCallback(() => {
+    clearPendingComplexTimers();
+    cloudHydratedUidRef.current = null;
+    isHydratingCloudRef.current = false;
+    setCloudSyncStatus('idle');
+    setProfile(DEFAULT_FINANCE_PROFILE);
+    setCommute(DEFAULT_COMMUTE_CONFIG);
+    setOverrides({});
+    setChecklists({});
+    setCompareIds([]);
+    setCompareSnapshots({});
+    setFavoriteIds([]);
+    setFavoriteSnapshots({});
+    try {
+      const keysToClear = [
+        STORAGE_KEYS.profile,
+        STORAGE_KEYS.commute,
+        STORAGE_KEYS.overrides,
+        STORAGE_KEYS.checklists,
+        STORAGE_KEYS.compareIds,
+        STORAGE_KEYS.compareSnapshots,
+        STORAGE_KEYS.favoriteIds,
+        STORAGE_KEYS.favoriteSnapshots,
+      ];
+      keysToClear.forEach((key) => window.localStorage.removeItem(key));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [clearPendingComplexTimers]);
 
   const handleShareComplex = useCallback(
     (complex: ApartmentComplex) => {
@@ -529,6 +945,9 @@ export default function App() {
           onToggleSimpleCalc={() => setIsSimpleCalcOpen((prev) => !prev)}
           isDarkMode={isDarkMode}
           onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+          user={user}
+          onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
         />
 
         <SimpleCalculatorPopover
@@ -560,7 +979,9 @@ export default function App() {
               checklists={checklists}
               onUpdateChecklist={handleUpdateChecklist}
               compareIds={compareIds}
+              comparedComplexes={comparedComplexes}
               onToggleCompare={handleToggleCompare}
+              onClearCompare={handleClearCompare}
               favoriteIds={favoriteIds}
               favoriteComplexes={favoriteComplexes}
               onToggleFavorite={handleToggleFavorite}
@@ -644,6 +1065,9 @@ export default function App() {
           isSimpleCalcOpen={isSimpleCalcOpen}
           onToggleSimpleCalc={() => setIsSimpleCalcOpen((prev) => !prev)}
           onOpenOnboarding={() => setIsOnboardingOpen(true)}
+          user={user}
+          onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
         />
 
         {/* First-Visit 3-Step Quick Onboarding Modal */}
@@ -665,6 +1089,21 @@ export default function App() {
           summaryText={shareModal?.summaryText ?? ''}
           shareUrl={shareModal?.shareUrl ?? ''}
           onClose={() => setShareModal(null)}
+        />
+
+        {/* Google / Email Auth & Account Deletion Modal */}
+        <AuthAccountModal
+          open={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
+          onAccountDeleted={handleAccountDeleted}
+          syncStatus={cloudSyncStatus}
+        />
+
+        {/* Privacy Policy Modal */}
+        <PrivacyPolicyModal
+          open={isPrivacyModalOpen}
+          onClose={() => setIsPrivacyModalOpen(false)}
         />
       </div>
     </KakaoMapProvider>

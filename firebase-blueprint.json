@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account profile, consent record, and housing search preferences for ZIPFIT.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "User email address (Google or Email/Password)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional user display name."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "password"],
+          "maxLength": 20,
+          "description": "Authentication provider identifier."
+        },
+        "privacyAccepted": {
+          "type": "boolean",
+          "description": "Whether the user agreed to the ZIPFIT Privacy Policy."
+        },
+        "privacyAcceptedVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "description": "Privacy policy version string accepted by the user."
+        },
+        "dealMode": {
+          "type": "string",
+          "enum": ["presale", "both", "buy", "jeonse"],
+          "maxLength": 16,
+          "description": "Preferred map deal mode filter."
+        },
+        "selectedDistrictId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[0-9]{2}::(?:ALL|[0-9]{5})$",
+          "description": "Last selected administrative region ID."
+        },
+        "financeProfile": {
+          "type": "object",
+          "description": "User budget and loan parameters (cash, income, DSR, LTV, rates)."
+        },
+        "commuteConfig": {
+          "type": "object",
+          "description": "User workplace locations and commute threshold settings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "provider",
+        "privacyAccepted",
+        "privacyAcceptedVersion",
+        "dealMode",
+        "selectedDistrictId",
+        "financeProfile",
+        "commuteConfig",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedComplex": {
+      "title": "SavedComplex",
+      "description": "Per-user saved apartment complex state including favorite flag, comparison flag, price overrides, and field inspection checklist.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "complexId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Original application complex identifier."
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the complex is bookmarked as a favorite."
+        },
+        "isCompared": {
+          "type": "boolean",
+          "description": "Whether the complex is pinned in the comparison tray."
+        },
+        "complexSnapshot": {
+          "type": "object",
+          "description": "Compact apartment snapshot for cross-region display."
+        },
+        "override": {
+          "type": "object",
+          "description": "Optional user-edited price or mortgage overrides."
+        },
+        "checklist": {
+          "type": "object",
+          "description": "Optional field-visit inspection checklist and memo (max 1000 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "complexId",
+        "isFavorite",
+        "isCompared",
+        "complexSnapshot",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Private user profile, privacy consent record, and housing search preferences. Accessible only by the owning authenticated user."
+    },
+    "/users/{userId}/savedComplexes/{complexDocId}": {
+      "schema": {
+        "$ref": "#/entities/SavedComplex"
+      },
+      "description": "User's saved apartment complexes (favorites, comparisons, price overrides, and inspection checklists). Strictly owned and gated by parent user document."
+    }
+  }
+}
