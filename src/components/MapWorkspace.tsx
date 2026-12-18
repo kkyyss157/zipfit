@@ -8,14 +8,16 @@ import {
   ChevronDown,
   ChevronUp,
   Footprints,
+  Heart,
   Layers,
   ListFilter,
   Loader2,
   LocateFixed,
-  Map as MapIcon,
   Maximize2,
   Minimize2,
-  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Share2,
   ShieldAlert,
   SlidersHorizontal,
   TrainFront,
@@ -79,6 +81,8 @@ import {
   TransitCategoryFilter,
   TransitTravelFilter,
 } from './NearbyTransitOverlay';
+import {MapSearchOverlay, MapSearchSelection} from './MapSearchOverlay';
+import {getComplexDataSourceMeta} from '../utils/dataSource';
 
 interface MapWorkspaceProps {
   dealMode: DealMode;
@@ -88,8 +92,8 @@ interface MapWorkspaceProps {
   budget: BudgetResult;
   commute: CommuteConfig;
   onChangeCommute: (next: CommuteConfig) => void;
-  sidebarTab: 'filter' | 'list';
-  onChangeSidebarTab: (tab: 'filter' | 'list') => void;
+  sidebarTab: 'filter' | 'list' | 'favorites';
+  onChangeSidebarTab: (tab: 'filter' | 'list' | 'favorites') => void;
   complexes: ApartmentComplex[];
   onComplexesLoaded: (districtId: string, items: ApartmentComplex[]) => void;
   selectedDistrictId: string;
@@ -103,6 +107,11 @@ interface MapWorkspaceProps {
   compareIds: string[];
   onToggleCompare: (complexId: string) => void;
   onOpenCompareView: () => void;
+  favoriteIds: string[];
+  favoriteComplexes: ApartmentComplex[];
+  onToggleFavorite: (complex: ApartmentComplex) => void;
+  onShareComplex: (complex: ApartmentComplex) => void;
+  onShareWorkspace: (regionLabel: string, candidates?: ApartmentComplex[]) => void;
   isDarkMode: boolean;
 }
 
@@ -235,16 +244,33 @@ export function MapWorkspace({
   compareIds,
   onToggleCompare,
   onOpenCompareView,
+  favoriteIds,
+  favoriteComplexes,
+  onToggleFavorite,
+  onShareComplex,
+  onShareWorkspace,
   isDarkMode,
 }: MapWorkspaceProps) {
   const {isLoaded: isKakaoSdkLoaded, restConfigured: isKakaoRestConfigured} =
     useKakaoMapsSdk();
   const [map, setMap] = useState<KakaoMapInstance | null>(null);
+  const [mapZoomLevel, setMapZoomLevel] = useState<number>(6);
   const [kakaoMapType, setKakaoMapType] = useState<'roadmap' | 'skyview'>(
     'roadmap'
   );
 
-  const [searchInput, setSearchInput] = useState('');
+  // Mobile bottom sheet state ('closed' | 'half' | 'full') & Tablet sidebar collapse state
+  const [mobileSheetState, setMobileSheetState] = useState<
+    'closed' | 'half' | 'full'
+  >('closed');
+  const [isTabletSidebarCollapsed, setIsTabletSidebarCollapsed] =
+    useState<boolean>(false);
+
+  // Complexes dynamically added via direct map search jump
+  const [pinnedSearchComplexes, setPinnedSearchComplexes] = useState<
+    ApartmentComplex[]
+  >([]);
+
   const [activeSearchQuery, setActiveSearchQuery] = useState<string | null>(
     null
   );
@@ -297,9 +323,6 @@ export function MapWorkspace({
   >(null);
   const [transitSnapshot, setTransitSnapshot] =
     useState<NearbyTransitSnapshot | null>(null);
-  const [mobileMapSize, setMobileMapSize] = useState<
-    'small' | 'medium' | 'large'
-  >('medium');
   const [presaleSidoCode, setPresaleSidoCode] = useState<string>('ALL');
   const [presaleStageFilter, setPresaleStageFilter] = useState<
     'ALL' | '청약접수중' | '선착순분양' | '분양예정'
@@ -634,14 +657,29 @@ export function MapWorkspace({
     };
   }, [stopLocationWatch]);
 
-  // Trigger Kakao Map relayout when mobile split height changes
+  // Track Kakao Map zoom level for automatic zoom-based clustering
+  useEffect(() => {
+    if (!map || !window.kakao?.maps) return;
+    const kakaoMaps = window.kakao.maps;
+    setMapZoomLevel(map.getLevel());
+
+    const handleZoomChanged = () => {
+      setMapZoomLevel(map.getLevel());
+    };
+    kakaoMaps.event.addListener(map, 'zoom_changed', handleZoomChanged);
+    return () => {
+      kakaoMaps.event.removeListener(map, 'zoom_changed', handleZoomChanged);
+    };
+  }, [map]);
+
+  // Trigger Kakao Map relayout when tablet sidebar or mobile sheet changes
   useEffect(() => {
     if (!map) return;
     const timer = window.setTimeout(() => {
       map.relayout();
-    }, 80);
+    }, 100);
     return () => window.clearTimeout(timer);
-  }, [map, mobileMapSize]);
+  }, [map, isTabletSidebarCollapsed, mobileSheetState]);
 
   const filteredPresaleComplexes = useMemo<ApartmentComplex[]>(() => {
     const q = presaleSearchText.trim().toLowerCase();
@@ -672,30 +710,38 @@ export function MapWorkspace({
   }, [presaleSidoCode, presaleStageFilter, presaleSearchText]);
 
   const activeComplexes = useMemo<ApartmentComplex[]>(() => {
-    if (dealMode === 'presale') {
-      return filteredPresaleComplexes;
-    }
-
-    if (dealMode === 'jeonse') {
-      return complexes;
-    }
-
-    // In 'both' or 'buy' mode, also overlay matching regional presale complexes on the map
-    const regionalPresales = NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
-      if (regionSelection.sigungu) {
-        return c.districtId === selectedDistrictId;
+    const baseList = (() => {
+      if (dealMode === 'presale') {
+        return filteredPresaleComplexes;
       }
-      return c.sidoCode === regionSelection.sido.code;
-    });
 
-    if (regionalPresales.length === 0) return complexes;
-    const seenIds = new Set(complexes.map((c) => c.id));
-    const uniquePresales = regionalPresales.filter((c) => !seenIds.has(c.id));
-    return [...uniquePresales, ...complexes];
+      if (dealMode === 'jeonse') {
+        return complexes;
+      }
+
+      // In 'both' or 'buy' mode, also overlay matching regional presale complexes on the map
+      const regionalPresales = NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
+        if (regionSelection.sigungu) {
+          return c.districtId === selectedDistrictId;
+        }
+        return c.sidoCode === regionSelection.sido.code;
+      });
+
+      if (regionalPresales.length === 0) return complexes;
+      const seenIds = new Set(complexes.map((c) => c.id));
+      const uniquePresales = regionalPresales.filter((c) => !seenIds.has(c.id));
+      return [...uniquePresales, ...complexes];
+    })();
+
+    if (pinnedSearchComplexes.length === 0) return baseList;
+    const seen = new Set(baseList.map((c) => c.id));
+    const extra = pinnedSearchComplexes.filter((c) => !seen.has(c.id));
+    return [...extra, ...baseList];
   }, [
     dealMode,
     filteredPresaleComplexes,
     complexes,
+    pinnedSearchComplexes,
     regionSelection,
     selectedDistrictId,
   ]);
@@ -1007,11 +1053,203 @@ export function MapWorkspace({
   const selectedComplex = useMemo(
     () =>
       activeComplexes.find((c) => c.id === selectedComplexId) ??
+      favoriteComplexes.find((c) => c.id === selectedComplexId) ??
+      pinnedSearchComplexes.find((c) => c.id === selectedComplexId) ??
       NATIONWIDE_PRESALE_COMPLEXES.find((c) => c.id === selectedComplexId) ??
       complexes.find((c) => c.id === selectedComplexId) ??
       null,
-    [activeComplexes, complexes, selectedComplexId]
+    [
+      activeComplexes,
+      favoriteComplexes,
+      pinnedSearchComplexes,
+      complexes,
+      selectedComplexId,
+    ]
   );
+
+  // Zoom-level spatial clustering to prevent marker overlap
+  const markerRenderPlan = useMemo(() => {
+    const isWideMode = mapZoomLevel >= 8;
+    const isMidMode = mapZoomLevel >= 6 && mapZoomLevel <= 7;
+
+    if (isWideMode) {
+      // At wide zoom (level 8+), only render Dong-level summary cluster bubbles (+ selected complex if any)
+      const soloSelected = visibleComplexes.filter(
+        (item) => item.complex.id === selectedComplexId
+      );
+      return {
+        mode: 'wide' as const,
+        clusters: [] as {
+          id: string;
+          center: {lat: number; lng: number};
+          items: typeof visibleComplexes;
+          avgPriceMan: number;
+          matchedCount: number;
+          hasPresale: boolean;
+          dominantLevel: 'presale' | 'safe' | 'caution' | 'danger';
+          label: string;
+        }[],
+        singles: soloSelected,
+      };
+    }
+
+    if (!isMidMode) {
+      return {
+        mode: 'detail' as const,
+        clusters: [],
+        singles: visibleComplexes,
+      };
+    }
+
+    // Mid zoom (level 6-7): greedy proximity clustering
+    const clusterRadiusMeters = mapZoomLevel === 7 ? 780 : 380;
+    const singles: typeof visibleComplexes = [];
+    const groups: (typeof visibleComplexes)[] = [];
+
+    for (const item of visibleComplexes) {
+      if (
+        item.complex.id === selectedComplexId ||
+        item.complex.id === hoveredComplexId
+      ) {
+        singles.push(item);
+        continue;
+      }
+
+      let placed = false;
+      for (const group of groups) {
+        const anchor = group[0];
+        const dist = haversineMeters(
+          {lat: anchor.complex.lat, lng: anchor.complex.lng},
+          {lat: item.complex.lat, lng: item.complex.lng}
+        );
+        if (dist <= clusterRadiusMeters) {
+          group.push(item);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        groups.push([item]);
+      }
+    }
+
+    const clusters: {
+      id: string;
+      center: {lat: number; lng: number};
+      items: typeof visibleComplexes;
+      avgPriceMan: number;
+      matchedCount: number;
+      hasPresale: boolean;
+      dominantLevel: 'presale' | 'safe' | 'caution' | 'danger';
+      label: string;
+    }[] = [];
+
+    groups.forEach((group, idx) => {
+      if (group.length === 1) {
+        singles.push(group[0]);
+        return;
+      }
+      const avgLat =
+        group.reduce((sum, x) => sum + x.complex.lat, 0) / group.length;
+      const avgLng =
+        group.reduce((sum, x) => sum + x.complex.lng, 0) / group.length;
+      const avgPriceMan = Math.round(
+        group.reduce(
+          (sum, x) =>
+            sum +
+            (dealMode === 'jeonse'
+              ? x.afford.effectiveJeonseMan
+              : x.afford.effectiveSaleMan),
+          0
+        ) / group.length
+      );
+      const matched = group.filter((x) => x.matchesAll).length;
+      const hasPresale = group.some((x) => x.complex.isPresale);
+      const counts = {safe: 0, caution: 0, danger: 0};
+      group.forEach((x) => {
+        if (!x.complex.isPresale) counts[x.risk.level] += 1;
+      });
+      const dominantLevel: 'presale' | 'safe' | 'caution' | 'danger' =
+        hasPresale && counts.safe + counts.caution + counts.danger === 0
+          ? 'presale'
+          : counts.safe >= counts.caution && counts.safe >= counts.danger
+          ? 'safe'
+          : counts.caution >= counts.danger
+          ? 'caution'
+          : 'danger';
+
+      const dong = extractDongLabel(
+        group[0].complex.address,
+        group[0].complex.dongName
+      );
+
+      clusters.push({
+        id: `cluster-${idx}-${group[0].complex.id}`,
+        center: {lat: avgLat, lng: avgLng},
+        items: group,
+        avgPriceMan,
+        matchedCount: matched,
+        hasPresale,
+        dominantLevel,
+        label: dong,
+      });
+    });
+
+    return {
+      mode: 'mid' as const,
+      clusters,
+      singles,
+    };
+  }, [
+    mapZoomLevel,
+    visibleComplexes,
+    selectedComplexId,
+    hoveredComplexId,
+    dealMode,
+  ]);
+
+  const evaluatedFavorites = useMemo(() => {
+    return favoriteComplexes.map((complex) => {
+      const override = overrides[complex.id];
+      const afford = evaluateComplexAffordability(
+        complex,
+        profile,
+        budget,
+        override
+      );
+      const risk = evaluateComplexRisk(complex, override);
+      const wp1Min = commute.workplace1
+        ? estimateTransitMinutes(
+            {lat: complex.lat, lng: complex.lng},
+            {lat: commute.workplace1.lat, lng: commute.workplace1.lng}
+          )
+        : null;
+      const wp2Min =
+        commute.enablePartner && commute.workplace2
+          ? estimateTransitMinutes(
+              {lat: complex.lat, lng: complex.lng},
+              {lat: commute.workplace2.lat, lng: commute.workplace2.lng}
+            )
+          : null;
+      const budgetOk =
+        dealMode === 'buy' || dealMode === 'presale'
+          ? afford.buyFitsBudget
+          : dealMode === 'jeonse'
+          ? afford.jeonseFitsBudget
+          : afford.buyFitsBudget || afford.jeonseFitsBudget;
+      const commuteOk =
+        (wp1Min === null || wp1Min <= commute.maxCommuteMinutes) &&
+        (wp2Min === null || wp2Min <= commute.maxCommuteMinutes);
+      return {
+        complex,
+        afford,
+        risk,
+        wp1Min,
+        wp2Min,
+        matchesAll: budgetOk && commuteOk,
+      };
+    });
+  }, [favoriteComplexes, overrides, profile, budget, commute, dealMode]);
 
   const handleSelectComplex = useCallback(
     (complex: ApartmentComplex) => {
@@ -1019,42 +1257,112 @@ export function MapWorkspace({
       setActiveRouteTarget(null);
       setRouteState({status: 'idle', measurement: null});
       setFocusedTransitStationId(null);
+      setMobileSheetState('closed');
       if (map && window.kakao?.maps) {
         map.panTo(new window.kakao.maps.LatLng(complex.lat, complex.lng));
-        if (dealMode === 'presale' && map.getLevel() > 6) {
-          map.setLevel(5);
+        if (map.getLevel() > 5) {
+          map.setLevel(4, {animate: true});
         }
       }
     },
-    [map, onSelectComplexId, dealMode]
+    [map, onSelectComplexId]
   );
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = searchInput.trim();
-    if (dealMode === 'presale') {
-      setPresaleSearchText(trimmed);
-      onChangeSidebarTab('list');
-      return;
-    }
-    if (!trimmed) {
+  const handleDistrictChange = useCallback(
+    (districtId: string) => {
+      onSelectDistrictId(districtId);
       setActiveSearchQuery(null);
-      return;
-    }
-    const q = trimmed.includes('아파트') ? trimmed : `${trimmed} 아파트`;
-    setActiveSearchQuery(q);
-    onChangeSidebarTab('list');
-  };
+      onSelectComplexId(null);
+      setActiveRouteTarget(null);
+      setHoveredDongName(null);
+      setHoveredComplexId(null);
+    },
+    [onSelectDistrictId, onSelectComplexId]
+  );
 
-  const handleDistrictChange = (districtId: string) => {
-    onSelectDistrictId(districtId);
-    setActiveSearchQuery(null);
-    setSearchInput('');
-    onSelectComplexId(null);
-    setActiveRouteTarget(null);
-    setHoveredDongName(null);
-    setHoveredComplexId(null);
-  };
+  const handleMapSearchSelect = useCallback(
+    (selection: MapSearchSelection) => {
+      setMobileSheetState('closed');
+      if (selection.type === 'complex') {
+        const target = selection.complex;
+        if (target.isPresale && dealMode === 'jeonse') {
+          onChangeDealMode('both');
+        }
+        setPinnedSearchComplexes((prev) =>
+          prev.some((p) => p.id === target.id) ? prev : [target, ...prev]
+        );
+        handleSelectComplex(target);
+        return;
+      }
+
+      if (selection.type === 'region') {
+        if (dealMode === 'presale') {
+          onChangeDealMode('both');
+        }
+        handleDistrictChange(selection.districtId);
+        return;
+      }
+
+      // Live Kakao Place result
+      const doc = selection.doc;
+      const lat = Number(doc.y);
+      const lng = Number(doc.x);
+      const isApartmentPlace =
+        /아파트|단지|래미안|힐스테이트|자이|푸르지오|롯데캐슬|아이파크|더샵|e편한세상|호반|우미린|지웰|포레나|주공|마을/i.test(
+          `${doc.place_name} ${doc.category_name}`
+        );
+
+      if (isApartmentPlace) {
+        const created = buildComplexFromKakaoPlace(doc, selectedDistrictId);
+        if (created) {
+          if (dealMode === 'presale') {
+            onChangeDealMode('both');
+          }
+          setPinnedSearchComplexes((prev) =>
+            prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+          );
+          handleSelectComplex(created);
+          return;
+        }
+      }
+
+      // Neighborhood, subway station, or landmark -> pan & search apartments around it
+      if (dealMode === 'presale') {
+        setPresaleSearchText(doc.place_name);
+        return;
+      }
+      if (map && Number.isFinite(lat) && Number.isFinite(lng) && window.kakao?.maps) {
+        map.panTo(new window.kakao.maps.LatLng(lat, lng));
+        map.setLevel(5, {animate: true});
+      }
+      const queryStr = doc.place_name.includes('아파트')
+        ? doc.place_name
+        : `${doc.place_name} 아파트`;
+      setActiveSearchQuery(queryStr);
+    },
+    [
+      dealMode,
+      onChangeDealMode,
+      handleSelectComplex,
+      handleDistrictChange,
+      selectedDistrictId,
+      map,
+    ]
+  );
+
+  const handleMapKeywordSubmit = useCallback(
+    (keyword: string) => {
+      const trimmed = keyword.trim();
+      if (!trimmed) return;
+      if (dealMode === 'presale') {
+        setPresaleSearchText(trimmed);
+        return;
+      }
+      const q = trimmed.includes('아파트') ? trimmed : `${trimmed} 아파트`;
+      setActiveSearchQuery(q);
+    },
+    [dealMode]
+  );
 
   const handleSidoChange = (sidoCode: string) => {
     if (dealMode === 'presale') {
@@ -1085,159 +1393,126 @@ export function MapWorkspace({
 
   const effectiveLtvPct = getEffectiveLtvPct(profile);
 
+  const currentRegionLabel =
+    dealMode === 'presale'
+      ? '전국 분양 단지'
+      : regionSelection.sigungu
+      ? `${regionSelection.sido.shortName} ${regionSelection.sigungu.name}`
+      : `${regionSelection.sido.name} 전체`;
+
   return (
     <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
-      {/* Workspace Toolbar Strip */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 lg:px-6 py-2 lg:py-2.5 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20 transition-colors">
-        <div className="flex flex-col md:flex-row md:items-center gap-1.5 lg:gap-3 w-full xl:w-auto min-w-0">
-          {/* Row 1 on Mobile (Deal Mode + Sido/Sigungu), inline on Tablet/Desktop */}
-          <div className="flex items-center gap-1.5 lg:gap-3 min-w-0 md:shrink-0">
-            {/* Deal Mode Segmented Control */}
-            <div
-              role="group"
-              aria-label="거래 유형 선택"
-              className="flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0"
-            >
-              {(
-                [
-                  {id: 'presale', label: '분양'},
-                  {id: 'both', label: '매매+전세'},
-                  {id: 'buy', label: '매매만'},
-                  {id: 'jeonse', label: '전세만'},
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    if (m.id === 'presale') {
-                      setPresaleSidoCode('ALL');
-                      setPresaleStageFilter('ALL');
-                      setPresaleSearchText('');
-                      setSearchInput('');
-                    }
-                    onChangeDealMode(m.id);
-                  }}
-                  className={`px-1.5 sm:px-2.5 md:px-2 lg:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    dealMode === m.id
-                      ? m.id === 'presale'
-                        ? 'bg-violet-600 text-white shadow-sm'
-                        : 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : m.id === 'presale'
-                      ? 'text-violet-700 dark:text-violet-300 hover:bg-violet-100/70 dark:hover:bg-violet-950/60'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Nationwide Sido -> Sigungu (or Presale Stage) Cascading Selector */}
-            <div className="flex-1 min-w-0 grid grid-cols-2 gap-1 sm:gap-1.5 md:flex md:flex-none md:items-center">
-              <select
-                aria-label="시·도 선택"
-                value={
-                  dealMode === 'presale'
-                    ? presaleSidoCode
-                    : regionSelection.sido.code
-                }
-                onChange={(e) => handleSidoChange(e.target.value)}
-                className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[106px] lg:max-w-none"
+      {/* Workspace Toolbar Strip (Compact on Mobile, Adaptive on Tablet, Full on PC) */}
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 lg:gap-3 shrink-0 z-20 transition-colors">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 w-full xl:w-auto min-w-0">
+          {/* Deal Mode Segmented Control */}
+          <div
+            role="group"
+            aria-label="거래 유형 선택"
+            className="flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0"
+          >
+            {(
+              [
+                {id: 'presale', label: '분양'},
+                {id: 'both', label: '매매+전세'},
+                {id: 'buy', label: '매매만'},
+                {id: 'jeonse', label: '전세만'},
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  if (m.id === 'presale') {
+                    setPresaleSidoCode('ALL');
+                    setPresaleStageFilter('ALL');
+                    setPresaleSearchText('');
+                  }
+                  onChangeDealMode(m.id);
+                }}
+                className={`px-2 sm:px-2.5 lg:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  dealMode === m.id
+                    ? m.id === 'presale'
+                      ? 'bg-violet-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : m.id === 'presale'
+                    ? 'text-violet-700 dark:text-violet-300 hover:bg-violet-100/70 dark:hover:bg-violet-950/60'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
               >
-                {dealMode === 'presale' && (
-                  <option value="ALL">전국 전체</option>
-                )}
-                {KOREA_REGIONS.map((sido) => (
-                  <option key={sido.code} value={sido.code}>
-                    {sido.name}
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Nationwide Sido -> Sigungu (or Presale Stage) Cascading Selector */}
+          <div className="flex-1 min-w-0 grid grid-cols-2 gap-1 sm:gap-1.5 md:flex md:flex-none md:items-center">
+            <select
+              aria-label="시·도 선택"
+              value={
+                dealMode === 'presale'
+                  ? presaleSidoCode
+                  : regionSelection.sido.code
+              }
+              onChange={(e) => handleSidoChange(e.target.value)}
+              className="w-full min-w-0 md:w-auto px-1.5 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[112px] lg:max-w-none"
+            >
+              {dealMode === 'presale' && (
+                <option value="ALL">전국 전체</option>
+              )}
+              {KOREA_REGIONS.map((sido) => (
+                <option key={sido.code} value={sido.code}>
+                  {sido.name}
+                </option>
+              ))}
+            </select>
+
+            {dealMode === 'presale' ? (
+              <select
+                aria-label="분양 단계 선택"
+                value={presaleStageFilter}
+                onChange={(e) =>
+                  setPresaleStageFilter(
+                    e.target.value as
+                      | 'ALL'
+                      | '청약접수중'
+                      | '선착순분양'
+                      | '분양예정'
+                  )
+                }
+                className="w-full min-w-0 md:w-auto px-1.5 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-violet-800 dark:text-violet-200 bg-violet-50/70 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 rounded-lg focus:outline-none focus:border-violet-600 dark:focus:border-violet-400 cursor-pointer md:max-w-[120px] lg:max-w-[140px]"
+              >
+                <option value="ALL">분양 전체</option>
+                <option value="청약접수중">청약접수중</option>
+                <option value="선착순분양">선착순분양</option>
+                <option value="분양예정">분양예정</option>
+              </select>
+            ) : (
+              <select
+                aria-label="시·군·구 선택"
+                value={
+                  regionSelection.sigungu
+                    ? regionSelection.sigungu.code
+                    : 'ALL'
+                }
+                onChange={(e) => handleSigunguChange(e.target.value)}
+                className="w-full min-w-0 md:w-auto px-1.5 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[130px] lg:max-w-[170px]"
+              >
+                <option value="ALL">
+                  {regionSelection.sido.shortName} 전체 (주요 단지)
+                </option>
+                {regionSelection.sido.sigungu.map((sg) => (
+                  <option key={sg.code} value={sg.code}>
+                    {sg.name}
                   </option>
                 ))}
               </select>
-
-              {dealMode === 'presale' ? (
-                <select
-                  aria-label="분양 단계 선택"
-                  value={presaleStageFilter}
-                  onChange={(e) =>
-                    setPresaleStageFilter(
-                      e.target.value as
-                        | 'ALL'
-                        | '청약접수중'
-                        | '선착순분양'
-                        | '분양예정'
-                    )
-                  }
-                  className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-violet-800 dark:text-violet-200 bg-violet-50/70 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800 rounded-lg focus:outline-none focus:border-violet-600 dark:focus:border-violet-400 cursor-pointer md:max-w-[116px] lg:max-w-[140px]"
-                >
-                  <option value="ALL">분양 전체</option>
-                  <option value="청약접수중">청약접수중</option>
-                  <option value="선착순분양">선착순분양</option>
-                  <option value="분양예정">분양예정</option>
-                </select>
-              ) : (
-                <select
-                  aria-label="시·군·구 선택"
-                  value={
-                    regionSelection.sigungu
-                      ? regionSelection.sigungu.code
-                      : 'ALL'
-                  }
-                  onChange={(e) => handleSigunguChange(e.target.value)}
-                  className="w-full min-w-0 md:w-auto px-1 sm:px-2 lg:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 cursor-pointer md:max-w-[116px] lg:max-w-[170px]"
-                >
-                  <option value="ALL">
-                    {regionSelection.sido.shortName} 전체 (주요 단지)
-                  </option>
-                  {regionSelection.sido.sigungu.map((sg) => (
-                    <option key={sg.code} value={sg.code}>
-                      {sg.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+            )}
           </div>
-
-          {/* Row 2 on Mobile (Full-width Search), inline on Tablet/Desktop */}
-          <form
-            onSubmit={handleSearchSubmit}
-            className="flex items-center gap-1.5 w-full md:w-auto md:flex-1 md:min-w-[140px] xl:flex-none"
-          >
-            <div className="relative flex-1 xl:flex-none">
-              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  if (dealMode === 'presale' && e.target.value.trim() === '') {
-                    setPresaleSearchText('');
-                  }
-                }}
-                placeholder={
-                  dealMode === 'presale'
-                    ? '분양 단지·지역·건설사 검색'
-                    : '지역 또는 단지명 검색'
-                }
-                className="w-full xl:w-52 pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              검색
-            </button>
-          </form>
         </div>
 
-        {/* Unboxed Inline Summary Metrics (compact hidden on mobile when map is enlarged) */}
-        <div
-          className={`flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums ${
-            mobileMapSize === 'large' ? 'hidden lg:flex' : 'flex'
-          }`}
-        >
+        {/* Tablet & PC Inline Summary Metrics + Data Source Clarity + Share Workspace Button */}
+        <div className="hidden md:flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
           <span>
             가용 매매{' '}
             <strong className="text-slate-900 dark:text-slate-100">
@@ -1253,65 +1528,130 @@ export function MapWorkspace({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            조건 충족{' '}
+            충족{' '}
             <strong className="text-blue-600 dark:text-blue-400">
-              {matchedCount}/{evaluatedComplexes.length}단지
+              {matchedCount}/{evaluatedComplexes.length}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
           <span className="text-slate-500 dark:text-slate-400">
             {dealMode === 'presale'
-              ? `전국 분양 ${visibleComplexes.length}곳 표시 중`
+              ? `분양 공고 참고 (${visibleComplexes.length}곳)`
               : molitStatus === 'loading'
               ? '국토부 실거래가 조회 중...'
               : molitStatus === 'connected'
-              ? `국토부 실거래 매칭 ${molitMatchedCount}/${complexes.length}`
-              : molitStatus === 'unconfigured'
-              ? '모의 시세 (국토부 키 미설정)'
-              : molitStatus === 'error'
-              ? '실거래가 조회 일시 오류 (모의 시세)'
-              : '시세 준비 중'}
+              ? `국토부 실거래 ${molitMatchedCount}/${complexes.length} 매칭`
+              : '권역 추정 시세 참고'}
           </span>
+          <button
+            type="button"
+            onClick={() => onShareWorkspace(currentRegionLabel)}
+            title="현재 조건과 관심 단지를 카카오톡·링크로 공유"
+            className="ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>조건 공유</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Split Body */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Left Sidebar (Filters + List) */}
+      {/* Main Responsive Workspace Body: Mobile (Full Map + Bottom Sheet) / Tablet (Collapsible Sidebar + Map + Slide-Over Detail) / PC (3-Pane Split) */}
+      <div className="relative flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        {/* Mobile Bottom Sheet Backdrop */}
+        {mobileSheetState !== 'closed' && (
+          <div
+            onClick={() => setMobileSheetState('closed')}
+            aria-hidden="true"
+            className="md:hidden fixed inset-0 bg-slate-950/40 backdrop-blur-[1px] z-20"
+          />
+        )}
+
+        {/* Left Sidebar (PC: Fixed 390px / Tablet: Collapsible 310px / Mobile: Slide-Up Bottom Sheet) */}
         <aside
-          className={`w-full lg:w-[390px] bg-white dark:bg-slate-900 border-b-2 lg:border-b-0 lg:border-r-2 border-slate-300 dark:border-slate-700 lg:shadow-[4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:lg:shadow-[4px_0_18px_-4px_rgba(0,0,0,0.55)] flex-col lg:h-full z-20 transition-colors ${
-            mobileMapSize === 'large'
-              ? 'hidden lg:flex'
-              : mobileMapSize === 'small'
-              ? 'flex flex-1 min-h-[150px] lg:flex-none'
-              : 'flex h-[175px] sm:h-[220px] lg:h-auto shrink-0'
-          }`}
+          className={`bg-white dark:bg-slate-900 md:border-r-2 border-slate-300 dark:border-slate-700 md:shadow-[4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:md:shadow-[4px_0_18px_-4px_rgba(0,0,0,0.55)] flex-col md:h-full transition-all duration-200 ${
+            mobileSheetState === 'closed'
+              ? `hidden ${isTabletSidebarCollapsed ? 'lg:flex' : 'md:flex'}`
+              : mobileSheetState === 'full'
+              ? 'flex fixed md:static inset-x-0 bottom-14 top-14 md:inset-auto z-30 rounded-t-3xl md:rounded-none shadow-2xl border-t border-slate-200 dark:border-slate-700'
+              : 'flex fixed md:static inset-x-0 bottom-14 h-[58vh] md:h-full md:inset-auto z-30 rounded-t-3xl md:rounded-none shadow-2xl border-t border-slate-200 dark:border-slate-700'
+          } md:w-[310px] lg:w-[390px] shrink-0 md:z-20`}
         >
-          {/* Sidebar Tabs */}
-          <div className="grid grid-cols-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
+          {/* Mobile Sheet Handle & Controls */}
+          <div className="md:hidden px-4 pt-2 pb-1.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setMobileSheetState((prev) =>
+                  prev === 'full' ? 'half' : 'full'
+                )
+              }
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 py-1 cursor-pointer"
+            >
+              {mobileSheetState === 'full' ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>반화면</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>전체화면</span>
+                </>
+              )}
+            </button>
+            <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+            <button
+              type="button"
+              onClick={() => setMobileSheetState('closed')}
+              aria-label="시트 닫기"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400 py-1 cursor-pointer"
+            >
+              <span>지도 보기</span>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 3 Sidebar Tabs: Filter / List / Favorites */}
+          <div className="grid grid-cols-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
             <button
               type="button"
               onClick={() => onChangeSidebarTab('filter')}
-              className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+              className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer ${
                 sidebarTab === 'filter'
                   ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400 bg-blue-50/30 dark:bg-blue-950/40'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              예산·출퇴근 조건
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>조건</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeSidebarTab('list')}
-              className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+              className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer tabular-nums ${
                 sidebarTab === 'list'
                   ? 'border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400 bg-blue-50/30 dark:bg-blue-950/40'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <ListFilter className="w-3.5 h-3.5" />
-              단지 목록 ({visibleComplexes.length})
+              <ListFilter className="w-3.5 h-3.5 shrink-0" />
+              <span>목록 ({visibleComplexes.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSidebarTab('favorites')}
+              className={`py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer tabular-nums ${
+                sidebarTab === 'favorites'
+                  ? 'border-rose-500 dark:border-rose-400 text-rose-600 dark:text-rose-400 bg-rose-50/40 dark:bg-rose-950/30'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : ''
+                }`}
+              />
+              <span>찜 ({favoriteIds.length})</span>
             </button>
           </div>
 
@@ -1849,6 +2189,209 @@ export function MapWorkspace({
                   </button>
                 </div>
               </div>
+            ) : sidebarTab === 'favorites' ? (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {evaluatedFavorites.length === 0 ? (
+                  <div className="p-6 text-center space-y-3">
+                    <div className="w-10 h-10 mx-auto rounded-full bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 flex items-center justify-center text-rose-500">
+                      <Heart className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      찜한 관심 단지가 아직 없습니다
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      지도나 단지 목록에서 하트 버튼을 누르면 여러 지역의 관심 단지를 한곳에 모아두고 가족에게 바로 공유할 수 있습니다.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSidebarTab('list')}
+                      className="px-3.5 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 rounded-lg cursor-pointer"
+                    >
+                      단지 목록 둘러보기
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="px-4 py-2.5 bg-rose-50/60 dark:bg-rose-950/20 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+                        저장된 관심 단지 <strong>{evaluatedFavorites.length}</strong>곳
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onShareWorkspace(
+                            '찜한 관심 단지',
+                            evaluatedFavorites.map((item) => item.complex)
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                      >
+                        <Share2 className="w-3 h-3" />
+                        <span>찜 목록 공유</span>
+                      </button>
+                    </div>
+                    {evaluatedFavorites.map(
+                      ({
+                        complex,
+                        afford,
+                        risk,
+                        wp1Min,
+                        wp2Min,
+                        matchesAll,
+                      }) => {
+                        const isSelected = complex.id === selectedComplexId;
+                        const sourceMeta = getComplexDataSourceMeta(
+                          complex,
+                          overrides[complex.id]
+                        );
+                        return (
+                          <div
+                            key={complex.id}
+                            onClick={() => handleSelectComplex(complex)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleSelectComplex(complex);
+                              }
+                            }}
+                            className={`p-4 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-50/70 dark:bg-blue-950/50'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                                  {complex.name}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {complex.areaPyeong}평 ·{' '}
+                                  {complex.isPresale
+                                    ? `${complex.builtYear}년 입주예정`
+                                    : `${complex.builtYear}년`}{' '}
+                                  · {complex.households.toLocaleString('ko-KR')}세대
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {complex.isPresale ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700">
+                                    {complex.presaleStage ?? '분양중'}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${
+                                      risk.level === 'safe'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                                        : risk.level === 'caution'
+                                        ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                                        : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
+                                    }`}
+                                  >
+                                    {risk.levelLabel}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onToggleFavorite(complex);
+                                  }}
+                                  aria-label="찜 해제"
+                                  title="찜 해제"
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                                >
+                                  <Heart className="w-4 h-4 fill-rose-500" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
+                              <div className="text-xs text-slate-600 dark:text-slate-400 space-x-2">
+                                {complex.isPresale ? (
+                                  <span>
+                                    분양{' '}
+                                    <strong className="text-violet-700 dark:text-violet-300">
+                                      {formatEok(afford.effectiveSaleMan, true)}
+                                    </strong>
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span>
+                                      매{' '}
+                                      <strong className="text-slate-900 dark:text-slate-100">
+                                        {formatEok(afford.effectiveSaleMan, true)}
+                                      </strong>
+                                    </span>
+                                    <span>
+                                      전{' '}
+                                      <strong className="text-slate-900 dark:text-slate-100">
+                                        {formatEok(afford.effectiveJeonseMan, true)}
+                                      </strong>
+                                    </span>
+                                    <span className="text-slate-500 dark:text-slate-400">
+                                      ({risk.jeonseRatioPct}%)
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  matchesAll
+                                    ? 'text-blue-600 dark:text-blue-400'
+                                    : 'text-slate-400 dark:text-slate-500'
+                                }`}
+                              >
+                                {matchesAll ? '조건 충족' : '예산/통근 초과'}
+                              </span>
+                            </div>
+
+                            {(wp1Min !== null || wp2Min !== null) && (
+                              <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums flex items-center gap-2">
+                                {wp1Min !== null && (
+                                  <span>
+                                    {commute.workplace1?.label} {wp1Min}분
+                                  </span>
+                                )}
+                                {wp1Min !== null && wp2Min !== null && (
+                                  <span aria-hidden="true">·</span>
+                                )}
+                                {wp2Min !== null && (
+                                  <span>
+                                    {commute.workplace2?.label} {wp2Min}분
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="mt-1.5 flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[11px] truncate tabular-nums ${sourceMeta.accentTextClass}`}
+                              >
+                                {sourceMeta.inlineCaption}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onShareComplex(complex);
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 shrink-0 cursor-pointer"
+                              >
+                                <Share2 className="w-3 h-3" />
+                                <span>공유</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+                    )}
+                  </>
+                )}
+              </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {isLoadingPlaces && (
@@ -1911,6 +2454,11 @@ export function MapWorkspace({
                       matchesAll,
                     }) => {
                       const isSelected = complex.id === selectedComplexId;
+                      const isFav = favoriteIds.includes(complex.id);
+                      const sourceMeta = getComplexDataSourceMeta(
+                        complex,
+                        overrides[complex.id]
+                      );
                       return (
                         <div
                           key={complex.id}
@@ -1930,7 +2478,7 @@ export function MapWorkspace({
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                                 {complex.name}
                               </div>
@@ -1943,31 +2491,53 @@ export function MapWorkspace({
                               </div>
                             </div>
 
-                            {/* Status badge (Soft pastel: Presale violet / Safe emerald / Caution amber / Danger rose) */}
-                            {complex.isPresale ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700">
-                                {complex.presaleStage ?? '분양중'}
-                              </span>
-                            ) : (
-                              <span
-                                className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${
-                                  risk.level === 'safe'
-                                    ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
-                                    : risk.level === 'caution'
-                                    ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                                    : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
+                            <div className="flex items-center gap-1 shrink-0">
+                              {/* Status badge (Soft pastel: Presale violet / Safe emerald / Caution amber / Danger rose) */}
+                              {complex.isPresale ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-200 border-violet-300 dark:border-violet-700">
+                                  {complex.presaleStage ?? '분양중'}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${
+                                    risk.level === 'safe'
+                                      ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
+                                      : risk.level === 'caution'
+                                      ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                                      : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
+                                  }`}
+                                >
+                                  {risk.level === 'safe' ? (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  ) : risk.level === 'caution' ? (
+                                    <AlertTriangle className="w-3 h-3" />
+                                  ) : (
+                                    <ShieldAlert className="w-3 h-3" />
+                                  )}
+                                  {risk.levelLabel}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleFavorite(complex);
+                                }}
+                                aria-label={isFav ? '찜 해제' : '관심 단지 찜하기'}
+                                title={isFav ? '찜 해제' : '관심 단지 찜하기'}
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                  isFav
+                                    ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50'
+                                    : 'text-slate-300 dark:text-slate-600 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                                 }`}
                               >
-                                {risk.level === 'safe' ? (
-                                  <CheckCircle2 className="w-3 h-3" />
-                                ) : risk.level === 'caution' ? (
-                                  <AlertTriangle className="w-3 h-3" />
-                                ) : (
-                                  <ShieldAlert className="w-3 h-3" />
-                                )}
-                                {risk.levelLabel}
-                              </span>
-                            )}
+                                <Heart
+                                  className={`w-4 h-4 ${
+                                    isFav ? 'fill-rose-500' : ''
+                                  }`}
+                                />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="mt-2.5 flex items-baseline justify-between gap-2 tabular-nums">
@@ -2039,6 +2609,12 @@ export function MapWorkspace({
                               )}
                             </div>
                           )}
+
+                          <div
+                            className={`mt-1.5 text-[11px] truncate tabular-nums ${sourceMeta.accentTextClass}`}
+                          >
+                            {sourceMeta.inlineCaption}
+                          </div>
                         </div>
                       );
                     }
@@ -2048,93 +2624,8 @@ export function MapWorkspace({
           </div>
         </aside>
 
-        {/* Mobile Map Height Switcher Bar */}
-        <div className="lg:hidden bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0 z-20">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200">
-              <MapIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>지도 크기</span>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setMobileMapSize((prev) =>
-                  prev === 'large' ? 'medium' : 'large'
-                )
-              }
-              className="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>{mobileMapSize === 'large' ? '조건·목록' : '조건 접기'}</span>
-              {mobileMapSize === 'large' ? (
-                <ChevronDown className="w-3 h-3" />
-              ) : (
-                <ChevronUp className="w-3 h-3" />
-              )}
-            </button>
-          </div>
-          <div className="flex items-center gap-1">
-            <div
-              role="group"
-              aria-label="모바일 지도 크기 선택"
-              className="flex items-center gap-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-md p-0.5"
-            >
-              {(
-                [
-                  {id: 'small', label: '작게'},
-                  {id: 'medium', label: '보통'},
-                  {id: 'large', label: '크게'},
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMobileMapSize(opt.id)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
-                    mobileMapSize === opt.id
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setMobileMapSize((prev) =>
-                  prev === 'large' ? 'small' : 'large'
-                )
-              }
-              title={
-                mobileMapSize === 'large'
-                  ? '지도 작게 (조건·목록 보기)'
-                  : '지도 크게 보기'
-              }
-              aria-label={
-                mobileMapSize === 'large' ? '지도 작게' : '지도 크게'
-              }
-              className="p-1.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              {mobileMapSize === 'large' ? (
-                <Minimize2 className="w-3.5 h-3.5" />
-              ) : (
-                <Maximize2 className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Center Kakao Map Canvas */}
-        <main
-          className={`relative bg-slate-100 dark:bg-slate-950 lg:flex-1 lg:h-full lg:min-h-0 ${
-            mobileMapSize === 'small'
-              ? 'h-[190px] shrink-0'
-              : mobileMapSize === 'large'
-              ? 'flex-1 min-h-[260px]'
-              : 'flex-1 min-h-[180px]'
-          }`}
-        >
+        {/* Center Kakao Map Canvas (Full-viewport on Mobile, Adaptive on Tablet/PC) */}
+        <main className="relative flex-1 min-h-0 h-full bg-slate-100 dark:bg-slate-950">
           <KakaoMapCanvas
             defaultCenter={DEFAULT_SEOUL_CENTER}
             defaultLevel={6}
@@ -2142,20 +2633,27 @@ export function MapWorkspace({
             isDarkMode={isDarkMode}
             onMapReady={setMap}
           >
-            {/* Dong Neighborhood Badges (enlarge & colorize on mouse move) */}
-            {showDongZones &&
+            {/* Dong Neighborhood Summary Badges (always visible at wide zoom level >= 8 to eliminate overlap, or when 동영역 평균가격 is active) */}
+            {(showDongZones || markerRenderPlan.mode === 'wide') &&
               dongZones.map((zone) => {
                 const isHovered = activeDongName === zone.dongName;
+                const isWideCluster = markerRenderPlan.mode === 'wide';
+                const avgPriceLabel = formatEok(
+                  dealMode === 'jeonse'
+                    ? zone.avgJeonseMan
+                    : zone.avgSaleMan,
+                  true
+                );
                 return (
                   <KakaoCustomOverlay
                     key={`dong-zone-${zone.dongName}`}
                     position={zone.center}
-                    zIndex={isHovered ? 36 : 14}
+                    zIndex={isHovered ? 38 : isWideCluster ? 26 : 14}
                   >
                     <div
                       role="button"
                       tabIndex={0}
-                      title={`${zone.dongName} (${zone.count}단지)`}
+                      title={`${zone.dongName} 평균 ${avgPriceLabel} (${zone.count}단지) · 클릭하여 확대`}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (map && window.kakao?.maps) {
@@ -2165,8 +2663,9 @@ export function MapWorkspace({
                               zone.center.lng
                             )
                           );
-                          if (map.getLevel() > 4) {
-                            map.setLevel(4);
+                          const targetLevel = isWideCluster ? 5 : 4;
+                          if (map.getLevel() > targetLevel) {
+                            map.setLevel(targetLevel, {animate: true});
                           }
                         }
                       }}
@@ -2176,40 +2675,134 @@ export function MapWorkspace({
                           prev === zone.dongName ? null : prev
                         )
                       }
-                      className={`px-2.5 py-1 rounded-lg border shadow-sm transition-all duration-200 cursor-pointer select-none whitespace-nowrap tabular-nums ${
-                        isHovered
-                          ? `${zone.palette.activeBadge} scale-115 shadow-lg`
-                          : `${zone.palette.idleBadge} scale-100 opacity-90`
+                      className={`rounded-xl border shadow-md transition-all duration-200 cursor-pointer select-none whitespace-nowrap tabular-nums ${
+                        isWideCluster
+                          ? isHovered
+                            ? `${zone.palette.activeBadge} px-3 py-2 scale-105 shadow-lg`
+                            : 'bg-slate-900/95 dark:bg-slate-100/95 text-white dark:text-slate-950 border-slate-700 dark:border-slate-300 px-3 py-1.5 hover:scale-105'
+                          : isHovered
+                          ? `${zone.palette.activeBadge} px-2.5 py-1 scale-110 shadow-lg`
+                          : `${zone.palette.idleBadge} px-2.5 py-1 scale-100 opacity-90`
                       }`}
                     >
-                      <span className="text-[11px] font-bold">
-                        {zone.dongName}
-                      </span>
-                      <span
-                        className={`ml-1.5 text-[10px] font-semibold ${
-                          isHovered ? 'text-white/90' : 'opacity-75'
-                        }`}
-                      >
-                        {isHovered
-                          ? `평균 ${formatEok(
-                              dealMode === 'jeonse'
-                                ? zone.avgJeonseMan
-                                : zone.avgSaleMan,
-                              true
-                            )} · ${zone.count}단지`
-                          : `${zone.count}단지`}
-                      </span>
+                      {isWideCluster ? (
+                        <div className="flex flex-col leading-tight">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-extrabold">
+                              {zone.dongName}
+                            </span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/15 dark:bg-slate-900/15">
+                              {zone.count}단지
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold opacity-90 mt-0.5">
+                            평균 {avgPriceLabel}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-[11px] font-bold">
+                            {zone.dongName}
+                          </span>
+                          <span
+                            className={`ml-1.5 text-[10px] font-semibold ${
+                              isHovered ? 'text-white/90' : 'opacity-75'
+                            }`}
+                          >
+                            {isHovered
+                              ? `평균 ${avgPriceLabel} · ${zone.count}단지`
+                              : `${zone.count}단지`}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </KakaoCustomOverlay>
                 );
               })}
 
-            {/* Apartment Complex KakaoCustomOverlays (Color-coded pastel cards by Presale / Safe / Caution / Danger) */}
-            {visibleComplexes.map(
+            {/* Mid-Zoom Proximity Cluster Cards (Level 6-7: prevents nearby price cards from colliding) */}
+            {markerRenderPlan.mode === 'mid' &&
+              markerRenderPlan.clusters.map((cluster) => {
+                const clusterStyle =
+                  cluster.dominantLevel === 'presale'
+                    ? 'bg-violet-700 dark:bg-violet-600 text-white border-violet-500'
+                    : cluster.dominantLevel === 'safe'
+                    ? 'bg-emerald-700 dark:bg-emerald-600 text-white border-emerald-500'
+                    : cluster.dominantLevel === 'caution'
+                    ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 border-amber-400'
+                    : 'bg-rose-700 dark:bg-rose-600 text-white border-rose-500';
+                const hasFavInCluster = cluster.items.some((x) =>
+                  favoriteIds.includes(x.complex.id)
+                );
+
+                return (
+                  <KakaoCustomOverlay
+                    key={cluster.id}
+                    position={cluster.center}
+                    zIndex={34}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      title={`${cluster.label} ${cluster.items.length}개 단지 묶음 · 클릭하여 확대`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (map && window.kakao?.maps) {
+                          const kakaoMaps = window.kakao.maps;
+                          const bounds = new kakaoMaps.LatLngBounds();
+                          cluster.items.forEach((x) =>
+                            bounds.extend(
+                              new kakaoMaps.LatLng(x.complex.lat, x.complex.lng)
+                            )
+                          );
+                          map.setBounds(bounds, 72, 72, 72, 72);
+                          window.setTimeout(() => {
+                            if (map.getLevel() > 5) {
+                              map.setLevel(4, {animate: true});
+                            }
+                          }, 120);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          if (map && window.kakao?.maps) {
+                            map.panTo(
+                              new window.kakao.maps.LatLng(
+                                cluster.center.lat,
+                                cluster.center.lng
+                              )
+                            );
+                            map.setLevel(4, {animate: true});
+                          }
+                        }
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl border-2 shadow-lg transition-transform hover:scale-105 cursor-pointer select-none whitespace-nowrap tabular-nums ${clusterStyle}`}
+                    >
+                      <div className="flex items-center gap-1.5 text-[11px] font-extrabold leading-tight">
+                        <span>{cluster.label}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-black/20 text-[10px]">
+                          {cluster.items.length}단지
+                        </span>
+                        {hasFavInCluster && (
+                          <Heart className="w-3 h-3 fill-rose-300 text-rose-200 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[11px] font-bold opacity-95 mt-0.5 leading-tight">
+                        평균 {formatEok(cluster.avgPriceMan, true)}
+                      </div>
+                    </div>
+                  </KakaoCustomOverlay>
+                );
+              })}
+
+            {/* Individual Apartment Complex KakaoCustomOverlays (Zoom-filtered singles so cards stay crisp and legible) */}
+            {markerRenderPlan.singles.map(
               ({complex, afford, risk, matchesAll}) => {
                 const isSelected = complex.id === selectedComplexId;
                 const isHovered = complex.id === hoveredComplexId;
                 const isPresale = Boolean(complex.isPresale);
+                const isFav = favoriteIds.includes(complex.id);
 
                 const primaryLabel = isPresale
                   ? '분양 '
@@ -2281,6 +2874,8 @@ export function MapWorkspace({
                         ? 55
                         : isHovered
                         ? 48
+                        : isFav
+                        ? 32
                         : isPresale
                         ? 28
                         : matchesAll
@@ -2311,9 +2906,14 @@ export function MapWorkspace({
                       className={`px-2.5 py-1.5 rounded-lg border shadow-md transition-colors duration-150 cursor-pointer select-none antialiased ${cardColorClass}`}
                     >
                       <div className="flex items-center justify-between gap-1.5 text-[12px] font-extrabold tracking-tight leading-tight whitespace-nowrap tabular-nums">
-                        <span>
-                          {primaryLabel}
-                          {primaryPrice}
+                        <span className="inline-flex items-center gap-1">
+                          {isFav && (
+                            <Heart className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
+                          )}
+                          <span>
+                            {primaryLabel}
+                            {primaryPrice}
+                          </span>
                         </span>
                         <span
                           className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded leading-none ${pillClass}`}
@@ -2491,9 +3091,42 @@ export function MapWorkspace({
             )}
           </KakaoMapCanvas>
 
-          {/* Top-Left Floating Nearby Transit Walking/Cycling Control (when complex selected) */}
+          {/* Top-Left Floating Integrated Map Search + Tablet Sidebar Toggle */}
+          <div className="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 right-2.5 md:right-auto z-30 flex items-start gap-2 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => setIsTabletSidebarCollapsed((prev) => !prev)}
+              aria-label={
+                isTabletSidebarCollapsed ? '사이드바 열기' : '사이드바 접기'
+              }
+              title={
+                isTabletSidebarCollapsed
+                  ? '조건·목록 패널 열기'
+                  : '지도 넓게 보기 (패널 접기)'
+              }
+              className="hidden md:inline-flex lg:hidden pointer-events-auto h-10 w-10 items-center justify-center rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-md transition-colors shrink-0 cursor-pointer"
+            >
+              {isTabletSidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+
+            <div className="pointer-events-auto flex-1 md:flex-none md:w-[300px] lg:w-[340px]">
+              <MapSearchOverlay
+                loadedComplexes={activeComplexes}
+                favoriteComplexes={favoriteComplexes}
+                canSearchKakao={canSearchKakao}
+                onSelect={handleMapSearchSelect}
+                onSubmitKeyword={handleMapKeywordSubmit}
+              />
+            </div>
+          </div>
+
+          {/* Floating Nearby Transit Walking/Cycling Control (positioned below search bar when complex selected) */}
           {selectedComplex && (
-            <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-220px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-2 space-y-1.5">
+            <div className="absolute top-[104px] md:top-[62px] left-2.5 sm:left-3 z-20 max-w-[calc(100%-20px)] md:max-w-[calc(100%-240px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-2 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -2588,8 +3221,8 @@ export function MapWorkspace({
             </div>
           )}
 
-          {/* Top-Right Floating Map Controls (Map Type + Dong Overlay + Current Location) */}
-          <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+          {/* Top-Right Floating Map Controls (Below full-width search on mobile, top-right on Tablet/PC) */}
+          <div className="absolute top-[56px] md:top-3 right-2.5 sm:right-3 z-20 flex flex-col items-end gap-2">
             <div className="flex items-center gap-1.5">
               <div className="flex items-center bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-0.5 text-[11px] font-semibold">
                 <button
@@ -2620,23 +3253,24 @@ export function MapWorkspace({
                 type="button"
                 onClick={() => setShowDongZones((prev) => !prev)}
                 title="동별 영역 및 평균 가격 표시"
-                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg border shadow-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg border shadow-md inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
                   showDongZones
                     ? 'bg-violet-600 text-white border-violet-700 hover:bg-violet-700'
                     : 'bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>동영역 평균가격</span>
+                <span className="sm:hidden">동영역</span>
+                <span className="hidden sm:inline">동영역 평균가격</span>
               </button>
 
-              <div className="flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-1">
+              <div className="flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md p-0.5 sm:p-1">
                 <button
                   type="button"
                   onClick={handleLocateMe}
                   disabled={isLocating}
                   title="내 현재 위치 표시"
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                  className={`px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-md inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
                     userLocation
                       ? 'bg-blue-600 text-white hover:bg-blue-700'
                       : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -2647,7 +3281,9 @@ export function MapWorkspace({
                   ) : (
                     <LocateFixed className="w-3.5 h-3.5" />
                   )}
-                  <span>{isLocating ? '위치 확인 중...' : '내 위치'}</span>
+                  <span className="hidden sm:inline">
+                    {isLocating ? '위치 확인 중...' : '내 위치'}
+                  </span>
                 </button>
                 {userLocation && (
                   <button
@@ -2696,29 +3332,95 @@ export function MapWorkspace({
             )}
           </div>
 
-          {/* Bottom-Left Compact Marker Color Legend */}
-          <div className="absolute bottom-3 left-3 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md px-2.5 py-1.5 flex items-center gap-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <span className="w-2.5 h-2.5 rounded-sm bg-violet-200 dark:bg-violet-900 border border-violet-400 dark:border-violet-500 shrink-0" />
-              분양
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 dark:bg-emerald-900 border border-emerald-400 dark:border-emerald-500 shrink-0" />
-              안심
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <span className="w-2.5 h-2.5 rounded-sm bg-amber-200 dark:bg-amber-900 border border-amber-400 dark:border-amber-500 shrink-0" />
-              주의
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <span className="w-2.5 h-2.5 rounded-sm bg-rose-200 dark:bg-rose-900 border border-rose-400 dark:border-rose-500 shrink-0" />
-              위험
-            </span>
+          {/* Bottom-Left Compact Marker Legend + Zoom Clustering Hint */}
+          <div className="absolute bottom-[68px] md:bottom-3 left-2.5 sm:left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(100%-20px)]">
+            <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg shadow-md px-2.5 py-1.5 flex items-center gap-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-sm bg-violet-200 dark:bg-violet-900 border border-violet-400 dark:border-violet-500 shrink-0" />
+                분양
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 dark:bg-emerald-900 border border-emerald-400 dark:border-emerald-500 shrink-0" />
+                안심
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-sm bg-amber-200 dark:bg-amber-900 border border-amber-400 dark:border-amber-500 shrink-0" />
+                주의
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-sm bg-rose-200 dark:bg-rose-900 border border-rose-400 dark:border-rose-500 shrink-0" />
+                위험
+              </span>
+            </div>
+
+            {markerRenderPlan.mode !== 'detail' && (
+              <div className="bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 rounded-lg shadow-md px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap">
+                {markerRenderPlan.mode === 'wide'
+                  ? '동별 묶음 · 확대 시 개별 단지'
+                  : '인접 단지 묶음 · 확대 시 전체 표시'}
+              </div>
+            )}
           </div>
+
+          {/* Mobile Floating Bottom Sheet Trigger Bar */}
+          {mobileSheetState === 'closed' && !selectedComplex && (
+            <div className="md:hidden absolute bottom-2.5 inset-x-2.5 z-20 flex items-center gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 rounded-2xl shadow-lg p-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSidebarTab('filter');
+                  setMobileSheetState('half');
+                }}
+                className="flex-1 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>조건</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSidebarTab('list');
+                  setMobileSheetState('half');
+                }}
+                className="flex-1 h-10 rounded-xl bg-blue-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 tabular-nums cursor-pointer"
+              >
+                <ListFilter className="w-3.5 h-3.5" />
+                <span>목록 {visibleComplexes.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeSidebarTab('favorites');
+                  setMobileSheetState('half');
+                }}
+                className="flex-1 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 tabular-nums cursor-pointer"
+              >
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : ''
+                  }`}
+                />
+                <span>찜 {favoriteIds.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onShareWorkspace(
+                    currentRegionLabel,
+                    visibleComplexes.slice(0, 5).map((item) => item.complex)
+                  )
+                }
+                aria-label="현재 조건 공유"
+                className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Bottom Floating Compare Bar (only shown when user has pinned complexes) */}
           {compareIds.length > 0 && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
+            <div className="absolute bottom-[74px] md:bottom-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-slate-800 border border-slate-700/80 text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-4 z-20">
               <span className="text-xs font-medium whitespace-nowrap tabular-nums">
                 후보 단지 <strong>{compareIds.length}/4</strong>개 선택됨
               </span>
@@ -2757,6 +3459,9 @@ export function MapWorkspace({
             onUpdateChecklist={onUpdateChecklist}
             isCompared={compareIds.includes(selectedComplex.id)}
             onToggleCompare={onToggleCompare}
+            isFavorite={favoriteIds.includes(selectedComplex.id)}
+            onToggleFavorite={onToggleFavorite}
+            onShareComplex={onShareComplex}
             onClose={() => {
               onSelectComplexId(null);
               setActiveRouteTarget(null);

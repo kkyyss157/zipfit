@@ -6,9 +6,11 @@ import {
   Bus,
   CheckCircle2,
   Footprints,
+  Heart,
   Navigation,
   Plus,
   RotateCcw,
+  Share2,
   ShieldAlert,
   Star,
   TrainFront,
@@ -43,6 +45,7 @@ import {
   NearbyTransitSnapshot,
   TransitTravelFilter,
 } from './NearbyTransitOverlay';
+import {getComplexDataSourceMeta} from '../utils/dataSource';
 
 interface ComplexDetailDrawerProps {
   complex: ApartmentComplex;
@@ -56,6 +59,9 @@ interface ComplexDetailDrawerProps {
   onUpdateChecklist: (complexId: string, next: ChecklistState) => void;
   isCompared: boolean;
   onToggleCompare: (complexId: string) => void;
+  isFavorite: boolean;
+  onToggleFavorite: (complex: ApartmentComplex) => void;
+  onShareComplex: (complex: ApartmentComplex) => void;
   onClose: () => void;
   activeRouteTarget: 'wp1' | 'wp2' | null;
   activeTravelMode: TravelMode;
@@ -110,6 +116,9 @@ export function ComplexDetailDrawer({
   onUpdateChecklist,
   isCompared,
   onToggleCompare,
+  isFavorite,
+  onToggleFavorite,
+  onShareComplex,
   onClose,
   activeRouteTarget,
   activeTravelMode,
@@ -161,10 +170,19 @@ export function ComplexDetailDrawer({
         override.monthlyMaintenanceMan !== undefined)
   );
 
+  const dataSourceMeta = getComplexDataSourceMeta(complex, override);
+
   return (
-    <aside className="absolute inset-0 lg:static lg:inset-auto w-full lg:w-[420px] bg-white dark:bg-slate-900 lg:border-l-2 border-slate-300 dark:border-slate-700 lg:shadow-[-4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:lg:shadow-[-4px_0_18px_-4px_rgba(0,0,0,0.55)] flex flex-col lg:h-full overflow-hidden shrink-0 z-30 lg:z-20">
-      {/* Header */}
-      <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
+    <>
+      {/* Tablet slide-over backdrop (md to lg) */}
+      <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="hidden md:block lg:hidden fixed inset-0 bg-slate-950/35 backdrop-blur-[1px] z-20"
+      />
+      <aside className="absolute inset-0 md:left-auto md:w-[390px] lg:static lg:inset-auto w-full lg:w-[420px] bg-white dark:bg-slate-900 md:border-l-2 border-slate-300 dark:border-slate-700 md:shadow-[-6px_0_24px_-4px_rgba(15,23,42,0.2)] lg:shadow-[-4px_0_16px_-4px_rgba(15,23,42,0.14)] dark:lg:shadow-[-4px_0_18px_-4px_rgba(0,0,0,0.55)] flex flex-col h-full overflow-hidden shrink-0 z-30 lg:z-20">
+        {/* Header */}
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -192,14 +210,14 @@ export function ComplexDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="상세 패널 닫기"
-            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums flex-wrap">
             <span>전용 {complex.areaSqm}㎡ ({complex.areaPyeong}평형)</span>
             <span aria-hidden="true">·</span>
             <span>
@@ -219,9 +237,16 @@ export function ComplexDetailDrawer({
               </>
             )}
           </div>
+
+          {/* Transparent Data Source & Reference Month line */}
+          <div
+            className={`text-[11px] font-semibold tabular-nums ${dataSourceMeta.accentTextClass}`}
+          >
+            {dataSourceMeta.inlineCaption}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
           <div className="flex items-center gap-2">
             {complex.isPresale ? (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-violet-600 border border-violet-700 px-2 py-0.5 rounded whitespace-nowrap shrink-0">
@@ -240,27 +265,58 @@ export function ComplexDetailDrawer({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onToggleCompare(complex.id)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-              isCompared
-                ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
-                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            {isCompared ? (
-              <>
-                <ArrowRightLeft className="w-3.5 h-3.5" />
-                비교함 담김
-              </>
-            ) : (
-              <>
-                <Plus className="w-3.5 h-3.5" />
-                비교함 담기
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(complex)}
+              aria-pressed={isFavorite}
+              title={isFavorite ? '관심 단지 찜 해제' : '관심 단지 찜하기'}
+              className={`min-h-[34px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                isFavorite
+                  ? 'bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${
+                  isFavorite ? 'fill-rose-500 text-rose-500' : ''
+                }`}
+              />
+              <span>{isFavorite ? '찜됨' : '찜'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onShareComplex(complex)}
+              title="카카오톡·링크로 분석 요약 공유"
+              className="min-h-[34px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>공유</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleCompare(complex.id)}
+              className={`min-h-[34px] px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                isCompared
+                  ? 'bg-blue-600 text-white border-blue-600 hover:bg-blue-700'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              {isCompared ? (
+                <>
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  <span>비교중</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>비교</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -292,15 +348,16 @@ export function ComplexDetailDrawer({
           <>
             {/* Actual asking price / override editor */}
             <div className="p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5">
                   <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {complex.dataSource === 'molit'
-                      ? '국토부 실거래 기준 (직접 조정 가능)'
-                      : '모의 시세 기준 (직접 조정 가능)'}
+                    {dataSourceMeta.sourceLabel} ({dataSourceMeta.periodLabel}) · 직접 조정 가능
                   </span>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                    {dataSourceMeta.detailNote}
+                  </p>
                   {complex.dataSource === 'molit' && (
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
                       {complex.matchedMolitName} · 최근 매매{' '}
                       {complex.latestSaleDate ?? '-'} ({complex.saleCount ?? 0}건) ·
                       전세 {complex.latestJeonseDate ?? '-'} ({complex.jeonseCount ?? 0}건)
@@ -1083,5 +1140,6 @@ export function ComplexDetailDrawer({
         )}
       </div>
     </aside>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ChevronUp,
   Moon,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import {ActiveTab} from '../types/housing';
@@ -15,6 +16,7 @@ interface TopBarProps {
   onChangeTab: (tab: ActiveTab) => void;
   compareCount: number;
   onOpenConditionSetup: () => void;
+  onOpenOnboarding: () => void;
   isSimpleCalcOpen: boolean;
   onToggleSimpleCalc: () => void;
   isDarkMode: boolean;
@@ -34,6 +36,7 @@ export function TopBar({
   onChangeTab,
   compareCount,
   onOpenConditionSetup,
+  onOpenOnboarding,
   isSimpleCalcOpen,
   onToggleSimpleCalc,
   isDarkMode,
@@ -134,21 +137,21 @@ export function TopBar({
   const hasHorizontalOverflow = canScrollLeft || canScrollRight;
 
   return (
-    <header className="relative bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 z-30 transition-colors duration-200">
-      {/* Row 1: Large ZIPFIT 집핏 Title with Icon + Far-Right Dark Mode Toggle (all screen sizes) */}
-      <div className="px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80">
+    <header className="relative bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 z-30 transition-colors duration-200 pt-safe">
+      {/* Row 1: Compact Mobile Bar (<md) / Full Brand Header (md+) */}
+      <div className="px-3 sm:px-4 lg:px-6 py-2 md:py-2.5 flex items-center justify-between gap-2 md:border-b border-slate-100 dark:border-slate-800/80">
         <button
           type="button"
           onClick={() => {
             onChangeTab('map');
             setIsAllMenuOpen(false);
           }}
-          className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded inline-flex items-center gap-2.5 leading-none"
+          className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded inline-flex items-center gap-2 leading-none"
         >
           <img
             src="/assets/aistudio/_________________b82f8036.png"
             alt="ZIPFIT 집핏 아이콘"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover shrink-0 shadow-xs"
+            className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg object-cover shrink-0 shadow-xs"
           />
           <span className="inline-flex items-baseline gap-1.5">
             <span className="text-blue-700 dark:text-blue-400">ZIPFIT</span>
@@ -156,30 +159,42 @@ export function TopBar({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleDarkMode}
-          aria-pressed={isDarkMode}
-          aria-label={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
-          title={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
-          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-        >
-          {isDarkMode ? (
-            <>
-              <Sun className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">라이트</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 text-indigo-600" />
-              <span className="hidden sm:inline">다크</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            title="3단계 빠른 맞춤 설정 열기"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-blue-200 dark:border-blue-800/80 bg-blue-50/80 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>빠른 설정</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            aria-pressed={isDarkMode}
+            aria-label={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+            title={isDarkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          >
+            {isDarkMode ? (
+              <>
+                <Sun className="w-4 h-4 text-amber-400" />
+                <span className="hidden sm:inline">라이트</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-4 h-4 text-indigo-600" />
+                <span className="hidden sm:inline">다크</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Row 2: All Navigation Menus + Dark Mode Toggle + 내 조건 설정 (mobile / tablet / desktop) */}
-      <div className="px-2.5 sm:px-4 lg:px-6 py-2 flex items-center justify-between gap-2">
+      {/* Row 2: Tablet & Desktop Navigation Menus (Hidden on Mobile; Mobile uses MobileBottomNav) */}
+      <div className="hidden md:flex px-4 lg:px-6 py-2 items-center justify-between gap-2">
         <div className="flex-1 min-w-0 flex items-center gap-1">
           {hasHorizontalOverflow && (
             <button
@@ -197,7 +212,7 @@ export function TopBar({
           <nav
             ref={navRef}
             aria-label="주요 메뉴"
-            className="flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 overflow-x-auto no-scrollbar py-0.5 min-w-0"
+            className="flex items-center gap-1.5 lg:gap-2.5 overflow-x-auto no-scrollbar py-0.5 min-w-0"
           >
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
@@ -209,7 +224,7 @@ export function TopBar({
                     onChangeTab(item.id);
                     setIsAllMenuOpen(false);
                   }}
-                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                  className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-600 ${
                     isActive ? item.activeClass : item.inactiveClass
                   }`}
                 >
@@ -225,7 +240,7 @@ export function TopBar({
                 onToggleSimpleCalc();
                 setIsAllMenuOpen(false);
               }}
-              className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 ${
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-600 ${
                 isSimpleCalcOpen
                   ? 'bg-teal-600 text-white border-teal-600 dark:bg-teal-500 dark:border-teal-500 shadow-sm'
                   : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/80 dark:hover:bg-teal-900/60'
@@ -277,7 +292,7 @@ export function TopBar({
               onOpenConditionSetup();
               setIsAllMenuOpen(false);
             }}
-            className="px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-lg hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:focus-visible:outline-blue-400"
+            className="px-3 lg:px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-blue-600 rounded-lg hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 dark:focus-visible:outline-blue-400"
           >
             내 조건 설정
           </button>
@@ -286,7 +301,7 @@ export function TopBar({
 
       {/* Expanded Full Menu Grid when Arrow Dropdown Opened */}
       {isAllMenuOpen && (
-        <div className="absolute top-full inset-x-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-lg p-3 z-40">
+        <div className="hidden md:block absolute top-full inset-x-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-lg p-3 z-40">
           <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2">
             전체 메뉴 선택
           </div>
