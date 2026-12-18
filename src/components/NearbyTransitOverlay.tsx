@@ -475,22 +475,6 @@ export function NearbyTransitOverlay({
               : null,
           stations: found,
         });
-
-        // Smoothly fit bounds to apartment + <20min hubs
-        if (map && found.length > 0 && window.kakao?.maps) {
-          const kakaoMaps = window.kakao.maps;
-          const nearbyForBounds = found.filter((s) =>
-            isStationWithinTransitLimit(s, 'both')
-          );
-          const targets =
-            nearbyForBounds.length > 0 ? nearbyForBounds : found.slice(0, 2);
-          const bounds = new kakaoMaps.LatLngBounds();
-          bounds.extend(new kakaoMaps.LatLng(center.lat, center.lng));
-          targets.forEach((s) =>
-            bounds.extend(new kakaoMaps.LatLng(s.lat, s.lng))
-          );
-          map.setBounds(bounds, 72, 72, 72, 72);
-        }
       })
       .catch((err) => {
         if (cancelled) return;

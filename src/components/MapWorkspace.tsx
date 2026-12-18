@@ -188,6 +188,7 @@ interface DongZone {
   avgSaleMan: number;
   avgJeonseMan: number;
   palette: DongPaletteItem;
+  complexes: ApartmentComplex[];
 }
 
 function extractDongLabel(address: string, explicitDong?: string): string {
@@ -223,6 +224,55 @@ function haversineMeters(
       Math.sin(dLng / 2) *
       Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+function focusMapPoint(
+  map: KakaoMapInstance | null,
+  lat: number,
+  lng: number,
+  maxLevel?: number
+) {
+  if (!map || !window.kakao?.maps) return;
+  const target = new window.kakao.maps.LatLng(lat, lng);
+  if (maxLevel !== undefined && map.getLevel() > maxLevel) {
+    map.setLevel(maxLevel);
+    map.setCenter(target);
+  } else {
+    map.panTo(target);
+  }
+}
+
+function focusMapCluster(
+  map: KakaoMapInstance | null,
+  points: {lat: number; lng: number}[],
+  fallbackCenter: {lat: number; lng: number},
+  maxLevel = 5,
+  minLevel = 3
+) {
+  if (!map || !window.kakao?.maps) return;
+  const kakaoMaps = window.kakao.maps;
+  if (points.length <= 1) {
+    const only = points[0] ?? fallbackCenter;
+    focusMapPoint(map, only.lat, only.lng, Math.min(maxLevel, 4));
+    return;
+  }
+
+  const bounds = new kakaoMaps.LatLngBounds();
+  points.forEach((p) => bounds.extend(new kakaoMaps.LatLng(p.lat, p.lng)));
+  map.setBounds(bounds, 72, 72, 72, 72);
+
+  const nextLevel = map.getLevel();
+  const centerLatLng = new kakaoMaps.LatLng(
+    fallbackCenter.lat,
+    fallbackCenter.lng
+  );
+  if (nextLevel > maxLevel) {
+    map.setLevel(maxLevel);
+    map.setCenter(centerLatLng);
+  } else if (nextLevel < minLevel) {
+    map.setLevel(minLevel);
+    map.setCenter(centerLatLng);
+  }
 }
 
 export function MapWorkspace({
@@ -606,10 +656,7 @@ export function MapWorkspace({
     }
 
     if (userLocation && map && window.kakao?.maps) {
-      map.panTo(new window.kakao.maps.LatLng(userLocation.lat, userLocation.lng));
-      if (map.getLevel() > 4) {
-        map.setLevel(4);
-      }
+      focusMapPoint(map, userLocation.lat, userLocation.lng, 4);
     }
 
     setIsLocating(true);
@@ -626,10 +673,7 @@ export function MapWorkspace({
         setIsLocating(false);
 
         if (map && window.kakao?.maps) {
-          map.panTo(new window.kakao.maps.LatLng(nextLoc.lat, nextLoc.lng));
-          if (map.getLevel() > 4) {
-            map.setLevel(4);
-          }
+          focusMapPoint(map, nextLoc.lat, nextLoc.lng, 4);
         }
 
         stopLocationWatch();
@@ -733,14 +777,25 @@ export function MapWorkspace({
     };
   }, [map]);
 
-  // Trigger Kakao Map relayout when tablet sidebar or mobile sheet changes
+  // Trigger Kakao Map relayout when tablet sidebar, mobile sheet, or desktop detail drawer changes
+  const selectedComplexCoordsRef = useRef<{lat: number; lng: number} | null>(
+    null
+  );
   useEffect(() => {
     if (!map) return;
     const timer = window.setTimeout(() => {
       map.relayout();
+      if (selectedComplexCoordsRef.current && window.kakao?.maps) {
+        map.setCenter(
+          new window.kakao.maps.LatLng(
+            selectedComplexCoordsRef.current.lat,
+            selectedComplexCoordsRef.current.lng
+          )
+        );
+      }
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [map, isTabletSidebarCollapsed, mobileSheetState]);
+  }, [map, isTabletSidebarCollapsed, mobileSheetState, selectedComplexId]);
 
   // Live Kakao Local presale site discovery when user selects a region or enters a keyword in 'presale' mode
   const [livePresaleComplexes, setLivePresaleComplexes] = useState<
@@ -986,8 +1041,7 @@ export function MapWorkspace({
       if (filteredPresaleComplexes.length === 0) return;
       if (filteredPresaleComplexes.length === 1) {
         const only = filteredPresaleComplexes[0];
-        map.panTo(new kakaoMaps.LatLng(only.lat, only.lng));
-        map.setLevel(5);
+        focusMapPoint(map, only.lat, only.lng, 5);
       } else {
         const bounds = new kakaoMaps.LatLngBounds();
         filteredPresaleComplexes.forEach((c) =>
@@ -1117,6 +1171,7 @@ export function MapWorkspace({
         avgSaleMan,
         avgJeonseMan,
         palette: DONG_PALETTE[idx % DONG_PALETTE.length],
+        complexes: items.map((x) => x.complex),
       };
     });
   }, [visibleComplexes]);
@@ -1479,19 +1534,21 @@ export function MapWorkspace({
     });
   }, [favoriteComplexes, overrides, profile, budget, commute, dealMode]);
 
+  useEffect(() => {
+    selectedComplexCoordsRef.current = selectedComplex
+      ? {lat: selectedComplex.lat, lng: selectedComplex.lng}
+      : null;
+  }, [selectedComplex]);
+
   const handleSelectComplex = useCallback(
     (complex: ApartmentComplex) => {
+      selectedComplexCoordsRef.current = {lat: complex.lat, lng: complex.lng};
       onSelectComplexId(complex.id);
       setActiveRouteTarget(null);
       setRouteState({status: 'idle', measurement: null});
       setFocusedTransitStationId(null);
       setMobileSheetState('closed');
-      if (map && window.kakao?.maps) {
-        map.panTo(new window.kakao.maps.LatLng(complex.lat, complex.lng));
-        if (map.getLevel() > 5) {
-          map.setLevel(4, {animate: true});
-        }
-      }
+      focusMapPoint(map, complex.lat, complex.lng, 4);
     },
     [map, onSelectComplexId]
   );
@@ -1560,8 +1617,7 @@ export function MapWorkspace({
         return;
       }
       if (map && Number.isFinite(lat) && Number.isFinite(lng) && window.kakao?.maps) {
-        map.panTo(new window.kakao.maps.LatLng(lat, lng));
-        map.setLevel(5, {animate: true});
+        focusMapPoint(map, lat, lng, 5);
       }
       const queryStr = doc.place_name.includes('아파트')
         ? doc.place_name
@@ -2873,20 +2929,38 @@ export function MapWorkspace({
                     <div
                       role="button"
                       tabIndex={0}
-                      title={`${zone.dongName} 평균 ${avgPriceLabel} (${zone.count}단지) · 클릭하여 확대`}
+                      title={`${zone.dongName} 평균 ${avgPriceLabel} (${zone.count}단지) · 클릭하여 이동`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (map && window.kakao?.maps) {
-                          map.panTo(
-                            new window.kakao.maps.LatLng(
-                              zone.center.lat,
-                              zone.center.lng
-                            )
-                          );
-                          const targetLevel = isWideCluster ? 5 : 4;
-                          if (map.getLevel() > targetLevel) {
-                            map.setLevel(targetLevel, {animate: true});
+                        setHoveredDongName(null);
+                        if (zone.complexes.length === 1) {
+                          handleSelectComplex(zone.complexes[0]);
+                          return;
+                        }
+                        focusMapCluster(
+                          map,
+                          zone.complexes,
+                          zone.center,
+                          isWideCluster ? 5 : 4,
+                          3
+                        );
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setHoveredDongName(null);
+                          if (zone.complexes.length === 1) {
+                            handleSelectComplex(zone.complexes[0]);
+                            return;
                           }
+                          focusMapCluster(
+                            map,
+                            zone.complexes,
+                            zone.center,
+                            isWideCluster ? 5 : 4,
+                            3
+                          );
                         }
                       }}
                       onMouseEnter={() => setHoveredDongName(zone.dongName)}
@@ -2967,34 +3041,33 @@ export function MapWorkspace({
                       title={`${cluster.label} ${cluster.items.length}개 단지 묶음 · 클릭하여 확대`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (map && window.kakao?.maps) {
-                          const kakaoMaps = window.kakao.maps;
-                          const bounds = new kakaoMaps.LatLngBounds();
-                          cluster.items.forEach((x) =>
-                            bounds.extend(
-                              new kakaoMaps.LatLng(x.complex.lat, x.complex.lng)
-                            )
-                          );
-                          map.setBounds(bounds, 72, 72, 72, 72);
-                          window.setTimeout(() => {
-                            if (map.getLevel() > 5) {
-                              map.setLevel(4, {animate: true});
-                            }
-                          }, 120);
+                        if (cluster.items.length === 1) {
+                          handleSelectComplex(cluster.items[0].complex);
+                          return;
                         }
+                        focusMapCluster(
+                          map,
+                          cluster.items.map((x) => x.complex),
+                          cluster.center,
+                          4,
+                          3
+                        );
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          if (map && window.kakao?.maps) {
-                            map.panTo(
-                              new window.kakao.maps.LatLng(
-                                cluster.center.lat,
-                                cluster.center.lng
-                              )
-                            );
-                            map.setLevel(4, {animate: true});
+                          e.stopPropagation();
+                          if (cluster.items.length === 1) {
+                            handleSelectComplex(cluster.items[0].complex);
+                            return;
                           }
+                          focusMapCluster(
+                            map,
+                            cluster.items.map((x) => x.complex),
+                            cluster.center,
+                            4,
+                            3
+                          );
                         }
                       }}
                       className={`px-2.5 py-1.5 rounded-xl border-2 shadow-lg transition-transform hover:scale-105 cursor-pointer select-none whitespace-nowrap tabular-nums ${clusterStyle}`}
@@ -3286,15 +3359,12 @@ export function MapWorkspace({
                         <button
                           type="button"
                           onClick={() => {
-                            if (map && window.kakao?.maps) {
-                              map.panTo(
-                                new window.kakao.maps.LatLng(
-                                  userLocation.lat,
-                                  userLocation.lng
-                                )
-                              );
-                              map.setLevel(3);
-                            }
+                            focusMapPoint(
+                              map,
+                              userLocation.lat,
+                              userLocation.lng,
+                              3
+                            );
                           }}
                           className="px-2 py-1 text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 rounded hover:bg-blue-100 cursor-pointer"
                         >
