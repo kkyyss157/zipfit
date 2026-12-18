@@ -105,6 +105,10 @@ export interface RiskDiagnosticInput {
   twoYearSupplyPct: number;
   /** 주택 유형 */
   propertyType: 'apartment' | 'officetel' | 'villa';
+  /** 준공연도 실데이터 확인 여부 */
+  isBuiltYearVerified?: boolean;
+  /** 주차대수 실데이터 확인 여부 */
+  isParkingVerified?: boolean;
 }
 
 export interface RiskCheckItem {
@@ -136,7 +140,7 @@ export interface ApartmentComplex {
   lng: number;
   googleRating?: number;
   googleRatingCount?: number;
-  /** 대표 전용면적 평형 (평) */
+  /** 대표 공급 평형 (평) */
   areaPyeong: number;
   /** 전용면적 (m2) */
   areaSqm: number;
@@ -156,9 +160,9 @@ export interface ApartmentComplex {
   monthlyMaintenanceMan: number;
   /** 향후 2년 주변 입주물량 압력 (%) */
   twoYearSupplyPct: number;
-  /** 선순위 근저당 기본 가정 (아파트 일반 0, 저가/일부 가정 가능) */
+  /** 선순위 근저당 기본 가정 (기본 0, 사용자가 등기부 확인 후 직접 입력) */
   priorMortgageMan: number;
-  /** 데이터 출처 (국토교통부 실거래가 매칭 vs 모의 추정) */
+  /** 데이터 출처 (국토교통부 실거래가 매칭 vs 권역 추정) */
   dataSource?: 'molit' | 'simulation';
   latestSaleDate?: string;
   latestJeonseDate?: string;
@@ -166,6 +170,14 @@ export interface ApartmentComplex {
   jeonseCount?: number;
   matchedMolitName?: string;
   dongName?: string;
+  /** 개별 지표 실데이터 확인 여부 (false면 추정/미확인 표시) */
+  isSaleVerified?: boolean;
+  isJeonseVerified?: boolean;
+  isBuiltYearVerified?: boolean;
+  isHouseholdsVerified?: boolean;
+  isParkingVerified?: boolean;
+  /** 카카오 로컬 키워드 검색으로 찾은 실시간 견본주택/분양현장 여부 */
+  isLivePresalePlace?: boolean;
   /** 분양중인 신규 단지 여부 */
   isPresale?: boolean;
   /** 분양 상태 라벨 */

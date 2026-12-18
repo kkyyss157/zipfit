@@ -192,7 +192,7 @@ export interface NormalizedDealSummary {
   normalizedName: string;
   umdNm: string;
   jibun: string;
-  buildYear: number;
+  buildYear?: number;
   areaSqm: number;
   areaPyeong: number;
   latestSaleMan?: number;
@@ -210,7 +210,7 @@ export interface AptBasicInfoSummary {
   umdNm: string;
   households: number;
   parkingTotal: number;
-  parkingPerUnit: number;
+  parkingPerUnit?: number;
   builtYear?: number;
 }
 
@@ -252,7 +252,7 @@ interface RawTradeRecord {
   aptName: string;
   umdNm: string;
   jibun: string;
-  buildYear: number;
+  buildYear?: number;
   areaSqm: number;
   dealAmountMan: number;
   dealDate: string;
@@ -262,7 +262,7 @@ interface RawRentRecord {
   aptName: string;
   umdNm: string;
   jibun: string;
-  buildYear: number;
+  buildYear?: number;
   areaSqm: number;
   depositMan: number;
   dealDate: string;
@@ -312,7 +312,7 @@ async function fetchTradeForMonth(
       aptName,
       umdNm,
       jibun,
-      buildYear: buildYear || 2005,
+      buildYear: buildYear > 1960 ? buildYear : undefined,
       areaSqm: Math.round(areaSqm * 10) / 10,
       dealAmountMan,
       dealDate: `${y}.${m}.${d}`,
@@ -369,7 +369,7 @@ async function fetchRentForMonth(
       aptName,
       umdNm,
       jibun,
-      buildYear: buildYear || 2005,
+      buildYear: buildYear > 1960 ? buildYear : undefined,
       areaSqm: Math.round(areaSqm * 10) / 10,
       depositMan,
       dealDate: `${y}.${m}.${d}`,
@@ -417,7 +417,7 @@ export async function getDistrictDealSummaries(
   const trades = tradeBatches.flat();
   const rents = rentBatches.flat();
 
-  // Group by (umdNm + normalizedName) and pick representative ~84m2 (or ~59m2 if missing)
+  // Group by (umdNm + normalizedName) and pick a consistent representative area band
   const grouped = new Map<
     string,
     {
@@ -425,7 +425,7 @@ export async function getDistrictDealSummaries(
       normalizedName: string;
       umdNm: string;
       jibun: string;
-      buildYear: number;
+      buildYear?: number;
       trades: RawTradeRecord[];
       rents: RawRentRecord[];
     }
@@ -443,6 +443,7 @@ export async function getDistrictDealSummaries(
       trades: [],
       rents: [],
     };
+    if (!bucket.buildYear && t.buildYear) bucket.buildYear = t.buildYear;
     bucket.trades.push(t);
     grouped.set(key, bucket);
   }
@@ -459,6 +460,7 @@ export async function getDistrictDealSummaries(
       trades: [],
       rents: [],
     };
+    if (!bucket.buildYear && r.buildYear) bucket.buildYear = r.buildYear;
     bucket.rents.push(r);
     grouped.set(key, bucket);
   }
@@ -466,30 +468,43 @@ export async function getDistrictDealSummaries(
   const summaries: NormalizedDealSummary[] = [];
 
   for (const bucket of grouped.values()) {
-    // Prefer standard 75~95m2 (국민평형 33평), fallback to 50~74m2 (24평), else median area
+    // Choose a single anchor area (prefer ~84m2, then ~59m2, else median area)
+    // and require both trades and rents to be within ±10m2 of that anchor
+    // so sale and jeonse prices always refer to the same floor-plan band.
     const allAreas = [
       ...bucket.trades.map((x) => x.areaSqm),
       ...bucket.rents.map((x) => x.areaSqm),
-    ];
-    const has84 = allAreas.some((a) => a >= 75 && a <= 95);
-    const has59 = allAreas.some((a) => a >= 50 && a < 75);
+    ].sort((a, b) => a - b);
+    if (allAreas.length === 0) continue;
 
-    const areaFilter = (a: number) =>
-      has84 ? a >= 75 && a <= 95 : has59 ? a >= 50 && a < 75 : true;
+    const areas84 = allAreas.filter((a) => a >= 75 && a <= 95);
+    const areas59 = allAreas.filter((a) => a >= 50 && a < 75);
+
+    let anchorArea: number;
+    if (areas84.length > 0) {
+      anchorArea = areas84[Math.floor(areas84.length / 2)];
+    } else if (areas59.length > 0) {
+      anchorArea = areas59[Math.floor(areas59.length / 2)];
+    } else {
+      anchorArea = allAreas[Math.floor(allAreas.length / 2)];
+    }
+
+    const withinAnchorBand = (a: number) => Math.abs(a - anchorArea) <= 10;
 
     const filteredTrades = bucket.trades
-      .filter((t) => areaFilter(t.areaSqm))
+      .filter((t) => withinAnchorBand(t.areaSqm))
       .sort((a, b) => b.dealDate.localeCompare(a.dealDate));
 
     const filteredRents = bucket.rents
-      .filter((r) => areaFilter(r.areaSqm))
+      .filter((r) => withinAnchorBand(r.areaSqm))
       .sort((a, b) => b.dealDate.localeCompare(a.dealDate));
 
     const repArea =
-      filteredTrades[0]?.areaSqm ?? filteredRents[0]?.areaSqm ?? 84.9;
-    const areaPyeong = Math.max(10, Math.round(repArea / 2.57));
+      filteredTrades[0]?.areaSqm ?? filteredRents[0]?.areaSqm ?? anchorArea;
+    // Approximate supply pyeong from exclusive m2 (84.9m2 -> 33py, 59.9m2 -> 24py)
+    const areaPyeong = Math.max(10, Math.round(repArea / 2.54));
 
-    // Average of latest up to 3 transactions for stability, with latest date
+    // Average of latest up to 3 transactions in the same area band
     const recentTrades = filteredTrades.slice(0, 3);
     const latestSaleMan =
       recentTrades.length > 0
@@ -630,7 +645,7 @@ async function getAptBasisInfo(
       parkingPerUnit:
         parkingTotal > 0
           ? Math.round((parkingTotal / households) * 100) / 100
-          : 1.0,
+          : undefined,
       builtYear: builtYear && builtYear > 1960 ? builtYear : undefined,
     };
     setCached(cacheKey, summary, BASIC_INFO_TTL_MS);
@@ -644,6 +659,38 @@ function stripAdminDongDigits(dong: string): string {
   return dong.replace(/\d+(?=동$)/, '');
 }
 
+/**
+ * Extract numeric complex/phase tokens (e.g. "1단지", "2차", "3블록", or standalone trailing digits)
+ * so "래미안1단지" never cross-matches "래미안2단지".
+ */
+function extractPhaseTokens(norm: string): string[] {
+  const tokens: string[] = [];
+  const matches = norm.match(/\d+(?:단지|차|블록|블럭|구역|지구)?/g);
+  if (!matches) return tokens;
+  for (const m of matches) {
+    const num = m.match(/\d+/)?.[0];
+    if (num) tokens.push(num);
+  }
+  return tokens;
+}
+
+function hasConflictingPhaseNumbers(a: string, b: string): boolean {
+  const numsA = extractPhaseTokens(a);
+  const numsB = extractPhaseTokens(b);
+  if (numsA.length === 0 || numsB.length === 0) return false;
+  // If both names contain numeric complex/phase identifiers and share none in common -> mismatch
+  const setB = new Set(numsB);
+  const hasOverlap = numsA.some((n) => setB.has(n));
+  if (!hasOverlap) return true;
+  // Also reject if the primary (last) complex number differs when both end with a number/단지/차
+  const lastA = numsA[numsA.length - 1];
+  const lastB = numsB[numsB.length - 1];
+  if (numsA.length === 1 && numsB.length === 1 && lastA !== lastB) {
+    return true;
+  }
+  return false;
+}
+
 function scoreNameMatch(
   placeNorm: string,
   placeDong: string,
@@ -651,6 +698,11 @@ function scoreNameMatch(
   candidateDong: string
 ): number {
   if (!placeNorm || !candidateNorm) return 0;
+
+  // Reject mismatched complex/phase numbers (e.g. 1단지 vs 2단지, 1차 vs 3차)
+  if (hasConflictingPhaseNumbers(placeNorm, candidateNorm)) {
+    return 0;
+  }
 
   let dongBonus = 0;
   if (placeDong && candidateDong && !/^\d+$/.test(candidateDong)) {
@@ -679,6 +731,7 @@ function scoreNameMatch(
     const ratio =
       Math.min(placeNorm.length, candidateNorm.length) /
       Math.max(placeNorm.length, candidateNorm.length);
+    if (ratio < 0.5) return 0;
     return Math.round(85 * ratio) + dongBonus;
   }
 
@@ -700,7 +753,7 @@ function scoreNameMatch(
     if (set2.has(bg)) overlap += 1;
   }
   const dice = (2 * overlap) / (b1.length + b2.length);
-  if (dice < 0.45) return 0;
+  if (dice < 0.55) return 0;
   return Math.round(dice * 75) + dongBonus;
 }
 
@@ -745,14 +798,14 @@ export async function matchPlacesWithMolit(
   const allErrors: string[] = [];
 
   const [dealBatches, aptListBatches] = await Promise.all([
-    Promise.all(uniqueCodes.map((cd) => getDistrictDealSummaries(cd, 3))),
+    Promise.all(uniqueCodes.map((cd) => getDistrictDealSummaries(cd, 6))),
     keys.hasAptListKey
       ? Promise.all(
           uniqueCodes.map((cd) =>
             getSigunguAptList(cd, keys.aptListKey).catch((e: Error) => {
               if (e.message.includes('등록되지 않은 서비스키')) {
                 allErrors.push(
-                  '단지목록 API(공동주택 단지 목록제공 서비스) 활용신청이 필요하여 세대수·주차대수는 추정치를 사용합니다.'
+                  '단지목록 API(공동주택 단지 목록제공 서비스) 활용신청이 필요하여 세대수·주차대수는 미확인으로 표시됩니다.'
                 );
               } else {
                 allErrors.push(`단지목록(${cd}): ${sanitizeErrorMessage(e.message)}`);
@@ -771,7 +824,7 @@ export async function matchPlacesWithMolit(
   const aptList = aptListBatches.flat();
 
   const matches: Record<string, MatchedComplexData> = {};
-  const basisFetchQueue: {placeId: string; entry: AptListEntry}[] = [];
+  const basisFetchQueue: {placeId: string; entry: AptListEntry; score: number}[] = [];
 
   for (const place of places) {
     const placeNorm = normalizeComplexName(place.name);
@@ -814,7 +867,7 @@ export async function matchPlacesWithMolit(
       }
     }
 
-    if (bestSummary && bestScore >= 55) {
+    if (bestSummary && bestScore >= 62) {
       matches[place.id] = {
         placeId: place.id,
         matchedName: bestSummary.aptName,
@@ -832,16 +885,21 @@ export async function matchPlacesWithMolit(
       };
     }
 
-    if (bestListEntry && bestListScore >= 60 && basisFetchQueue.length < 15) {
-      basisFetchQueue.push({placeId: place.id, entry: bestListEntry});
+    if (bestListEntry && bestListScore >= 65 && basisFetchQueue.length < 35) {
+      basisFetchQueue.push({
+        placeId: place.id,
+        entry: bestListEntry,
+        score: bestListScore,
+      });
     }
   }
 
-  // Enrich households and parking for matched complexes via AptBasisInfoServiceV3
+  // Enrich households, parking, and builtYear via AptBasisInfoServiceV6
   if (keys.hasBasicKey && basisFetchQueue.length > 0) {
     const basisResults = await Promise.all(
-      basisFetchQueue.map(async ({placeId, entry}) => ({
+      basisFetchQueue.map(async ({placeId, entry, score}) => ({
         placeId,
+        score,
         basis: await getAptBasisInfo(
           entry.kaptCode,
           entry.kaptName,
@@ -851,13 +909,28 @@ export async function matchPlacesWithMolit(
       }))
     );
 
-    for (const {placeId, basis} of basisResults) {
+    for (const {placeId, score, basis} of basisResults) {
       if (!basis) continue;
       const existing = matches[placeId];
       if (existing) {
         existing.households = basis.households;
-        existing.parkingPerUnit = basis.parkingPerUnit;
+        if (basis.parkingPerUnit !== undefined) {
+          existing.parkingPerUnit = basis.parkingPerUnit;
+        }
         if (basis.builtYear) existing.buildYear = basis.builtYear;
+      } else {
+        // Preserve verified basic info (households/parking/builtYear) even when no recent trades exist
+        matches[placeId] = {
+          placeId,
+          matchedName: basis.kaptName,
+          umdNm: basis.umdNm,
+          buildYear: basis.builtYear,
+          saleCount: 0,
+          jeonseCount: 0,
+          households: basis.households,
+          parkingPerUnit: basis.parkingPerUnit,
+          matchScore: score,
+        };
       }
     }
   }

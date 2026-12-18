@@ -13,7 +13,7 @@ import {
 } from './finance';
 import {evaluateComplexRisk} from './risk';
 import {estimateTransitMinutes} from './commute';
-import {getComplexDataSourceMeta} from './dataSource';
+import {formatComplexSpecLine, getComplexDataSourceMeta} from './dataSource';
 
 export interface SharedLinkState {
   cashMan?: number;
@@ -145,9 +145,7 @@ export function buildComplexShareSummary(options: {
   const lines: string[] = [
     `[ZIPFIT 집핏] ${complex.name} 주거 분석 요약`,
     `위치: ${complex.address}`,
-    `규모: 전용 ${complex.areaSqm}㎡(${complex.areaPyeong}평형) · ${
-      complex.isPresale ? `${complex.builtYear}년 입주예정` : `${complex.builtYear}년식`
-    } · ${complex.households.toLocaleString('ko-KR')}세대`,
+    `규모: ${formatComplexSpecLine(complex, 'full')}`,
     '',
     complex.isPresale
       ? `분양가: ${formatEok(afford.effectiveSaleMan)} (${complex.presaleStage ?? '분양중'})`

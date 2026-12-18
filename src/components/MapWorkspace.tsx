@@ -41,6 +41,7 @@ import type {
 } from '../types/kakaoMaps';
 import {
   buildComplexFromKakaoPlace,
+  getMarketBaselineForPlace,
   inferLawdCodesFromComplexes,
 } from '../data/districtModels';
 import {
@@ -82,7 +83,10 @@ import {
   TransitTravelFilter,
 } from './NearbyTransitOverlay';
 import {MapSearchOverlay, MapSearchSelection} from './MapSearchOverlay';
-import {getComplexDataSourceMeta} from '../utils/dataSource';
+import {
+  formatComplexSpecLine,
+  getComplexDataSourceMeta,
+} from '../utils/dataSource';
 
 interface MapWorkspaceProps {
   dealMode: DealMode;
@@ -427,16 +431,73 @@ export function MapWorkspace({
                       dongName: extractDongLabel(c.address, c.dongName),
                     };
                   }
+
+                  const hasSale = Boolean(m.salePriceMan && m.salePriceMan > 0);
+                  const hasJeonse = Boolean(
+                    m.jeonsePriceMan && m.jeonsePriceMan > 0
+                  );
+                  const hasRealPrice = hasSale || hasJeonse;
+                  const baseline = getMarketBaselineForPlace(
+                    c.address,
+                    selectedDistrictId
+                  );
+                  const safeRatio = Math.min(
+                    0.82,
+                    Math.max(0.45, baseline.avgJeonseRatio)
+                  );
+
+                  let salePriceMan = c.salePriceMan;
+                  let jeonsePriceMan = c.jeonsePriceMan;
+                  if (hasSale && hasJeonse) {
+                    salePriceMan = m.salePriceMan!;
+                    jeonsePriceMan = m.jeonsePriceMan!;
+                  } else if (hasSale) {
+                    salePriceMan = m.salePriceMan!;
+                    jeonsePriceMan = Math.max(
+                      3000,
+                      Math.round((salePriceMan * safeRatio) / 500) * 500
+                    );
+                  } else if (hasJeonse) {
+                    jeonsePriceMan = m.jeonsePriceMan!;
+                    salePriceMan = Math.max(
+                      5000,
+                      Math.round((jeonsePriceMan / safeRatio) / 500) * 500
+                    );
+                  }
+
+                  const hasBuiltYear = Boolean(
+                    m.buildYear && m.buildYear > 1960
+                  );
+                  const hasHouseholds = Boolean(
+                    m.households && m.households > 0
+                  );
+                  const hasParking = Boolean(
+                    m.parkingPerUnit && m.parkingPerUnit > 0
+                  );
+
                   return {
                     ...c,
                     areaSqm: m.areaSqm ?? c.areaSqm,
                     areaPyeong: m.areaPyeong ?? c.areaPyeong,
-                    builtYear: m.buildYear ?? c.builtYear,
-                    salePriceMan: m.salePriceMan ?? c.salePriceMan,
-                    jeonsePriceMan: m.jeonsePriceMan ?? c.jeonsePriceMan,
-                    households: m.households ?? c.households,
-                    parkingPerUnit: m.parkingPerUnit ?? c.parkingPerUnit,
-                    dataSource: 'molit',
+                    builtYear: hasBuiltYear ? m.buildYear! : c.builtYear,
+                    salePriceMan,
+                    jeonsePriceMan,
+                    households: hasHouseholds ? m.households! : c.households,
+                    parkingPerUnit: hasParking
+                      ? m.parkingPerUnit!
+                      : c.parkingPerUnit,
+                    dataSource: hasRealPrice ? 'molit' : 'simulation',
+                    isSaleVerified: hasSale,
+                    isJeonseVerified: hasJeonse,
+                    isBuiltYearVerified: hasBuiltYear
+                      ? true
+                      : c.isBuiltYearVerified,
+                    isHouseholdsVerified: hasHouseholds
+                      ? true
+                      : c.isHouseholdsVerified,
+                    isParkingVerified: hasParking
+                      ? true
+                      : c.isParkingVerified,
                     latestSaleDate: m.latestSaleDate,
                     latestJeonseDate: m.latestJeonseDate,
                     saleCount: m.saleCount,
@@ -681,9 +742,157 @@ export function MapWorkspace({
     return () => window.clearTimeout(timer);
   }, [map, isTabletSidebarCollapsed, mobileSheetState]);
 
+  // Live Kakao Local presale site discovery when user selects a region or enters a keyword in 'presale' mode
+  const [livePresaleComplexes, setLivePresaleComplexes] = useState<
+    ApartmentComplex[]
+  >([]);
+  const livePresaleCacheRef = useRef<Record<string, ApartmentComplex[]>>({});
+
+  useEffect(() => {
+    if (dealMode !== 'presale' || !canSearchKakao) {
+      setLivePresaleComplexes([]);
+      return;
+    }
+
+    const trimmedQuery = presaleSearchText.trim();
+    const targetSido =
+      presaleSidoCode !== 'ALL'
+        ? KOREA_REGIONS.find((r) => r.code === presaleSidoCode) ?? null
+        : null;
+
+    if (trimmedQuery.length < 2) {
+      setLivePresaleComplexes([]);
+      return;
+    }
+
+    const searchPhrase = `${targetSido ? `${targetSido.shortName} ` : ''}${trimmedQuery} 아파트 분양`;
+    const cacheKey = `${presaleSidoCode}::${searchPhrase}`;
+
+    const cached = livePresaleCacheRef.current[cacheKey];
+    if (cached) {
+      setLivePresaleComplexes(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchKakaoKeyword(searchPhrase, {size: 15})
+        .then((docs) => {
+          if (cancelled) return;
+          const excludePattern =
+            /공인중개사|부동산|분양대행|컨설팅|오피스텔|지식산업센터|상가|주차장|카페|식당|편의점|세차/i;
+          const normalizeName = (raw: string) =>
+            raw
+              .replace(
+                /(견본주택|모델하우스|홍보관|주택전시관|분양홍보관|아파트|\s+)/g,
+                ''
+              )
+              .toLowerCase();
+
+          const curatedForCheck = targetSido
+            ? NATIONWIDE_PRESALE_COMPLEXES.filter(
+                (c) => c.sidoCode === targetSido.code
+              )
+            : NATIONWIDE_PRESALE_COMPLEXES;
+          const curatedNorms = curatedForCheck.map((c) => normalizeName(c.name));
+
+          const discovered: ApartmentComplex[] = [];
+          const seenNorms = new Set<string>();
+
+          for (const doc of docs) {
+            const rawName = (doc.place_name || '').trim();
+            const category = doc.category_name || '';
+            if (!rawName || excludePattern.test(`${rawName} ${category}`)) {
+              continue;
+            }
+            const cleanName = rawName
+              .replace(/\s*(견본주택|모델하우스|주택전시관|분양홍보관|홍보관)\s*$/g, '')
+              .trim();
+            if (!cleanName || cleanName.length < 3) continue;
+
+            const norm = normalizeName(cleanName);
+            if (!norm || seenNorms.has(norm)) continue;
+            if (
+              curatedNorms.some(
+                (cn) => cn.length >= 4 && (cn.includes(norm) || norm.includes(cn))
+              )
+            ) {
+              continue;
+            }
+
+            const addr = doc.road_address_name || doc.address_name || '';
+            if (targetSido) {
+              const matchesSido = targetSido.aliases.some((alias) =>
+                addr.startsWith(alias) || addr.includes(alias)
+              );
+              if (!matchesSido) continue;
+            }
+
+            const inferredSido =
+              targetSido ??
+              KOREA_REGIONS.find((r) =>
+                r.aliases.some((a) => addr.startsWith(a))
+              ) ??
+              KOREA_REGIONS[0];
+            const inferredDistrictId = buildRegionId(
+              inferredSido.code,
+              inferredSido.defaultSigunguCode
+            );
+
+            const built = buildComplexFromKakaoPlace(
+              {...doc, place_name: cleanName},
+              inferredDistrictId
+            );
+            if (!built) continue;
+
+            const tooCloseToCurated = curatedForCheck.some(
+              (c) =>
+                haversineMeters(
+                  {lat: c.lat, lng: c.lng},
+                  {lat: built.lat, lng: built.lng}
+                ) < 350
+            );
+            if (tooCloseToCurated) continue;
+
+            seenNorms.add(norm);
+            discovered.push({
+              ...built,
+              id: `presale-live-${doc.id || norm}`,
+              sidoCode: inferredSido.code,
+              dongName: extractDongLabel(built.address, built.dongName),
+              builtYear: 0,
+              households: 0,
+              parkingPerUnit: 0,
+              isPresale: true,
+              isLivePresalePlace: true,
+              isSaleVerified: false,
+              isJeonseVerified: false,
+              isBuiltYearVerified: false,
+              isHouseholdsVerified: false,
+              isParkingVerified: false,
+              presaleStage: '분양예정',
+              presaleSchedule: '견본주택 위치 검색 · 분양가/일정 청약홈 확인',
+              developer: '청약홈 확인 필요',
+            });
+          }
+
+          livePresaleCacheRef.current[cacheKey] = discovered;
+          setLivePresaleComplexes(discovered);
+        })
+        .catch(() => {
+          if (!cancelled) setLivePresaleComplexes([]);
+        });
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [dealMode, canSearchKakao, presaleSidoCode, presaleSearchText]);
+
   const filteredPresaleComplexes = useMemo<ApartmentComplex[]>(() => {
     const q = presaleSearchText.trim().toLowerCase();
-    return NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
+    const curatedFiltered = NATIONWIDE_PRESALE_COMPLEXES.filter((c) => {
       if (presaleSidoCode !== 'ALL' && c.sidoCode !== presaleSidoCode) {
         return false;
       }
@@ -707,7 +916,26 @@ export function MapWorkspace({
       }
       return true;
     });
-  }, [presaleSidoCode, presaleStageFilter, presaleSearchText]);
+
+    if (livePresaleComplexes.length === 0) return curatedFiltered;
+
+    const liveFiltered = livePresaleComplexes.filter((c) => {
+      if (
+        presaleStageFilter !== 'ALL' &&
+        c.presaleStage !== presaleStageFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    return [...curatedFiltered, ...liveFiltered];
+  }, [
+    presaleSidoCode,
+    presaleStageFilter,
+    presaleSearchText,
+    livePresaleComplexes,
+  ]);
 
   const activeComplexes = useMemo<ApartmentComplex[]>(() => {
     const baseList = (() => {
@@ -2268,11 +2496,7 @@ export function MapWorkspace({
                                   {complex.name}
                                 </div>
                                 <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                  {complex.areaPyeong}평 ·{' '}
-                                  {complex.isPresale
-                                    ? `${complex.builtYear}년 입주예정`
-                                    : `${complex.builtYear}년`}{' '}
-                                  · {complex.households.toLocaleString('ko-KR')}세대
+                                  {formatComplexSpecLine(complex, 'compact')}
                                 </div>
                               </div>
 
@@ -2483,11 +2707,7 @@ export function MapWorkspace({
                                 {complex.name}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                {complex.areaPyeong}평 ·{' '}
-                                {complex.isPresale
-                                  ? `${complex.builtYear}년 입주예정`
-                                  : `${complex.builtYear}년`}{' '}
-                                · {complex.households.toLocaleString('ko-KR')}세대
+                                {formatComplexSpecLine(complex, 'compact')}
                               </div>
                             </div>
 
@@ -2805,7 +3025,9 @@ export function MapWorkspace({
                 const isFav = favoriteIds.includes(complex.id);
 
                 const primaryLabel = isPresale
-                  ? '분양 '
+                  ? complex.isLivePresalePlace
+                    ? '참고 '
+                    : '분양 '
                   : dealMode === 'jeonse'
                   ? '전 '
                   : '매 ';
@@ -2814,7 +3036,9 @@ export function MapWorkspace({
                     ? formatEok(afford.effectiveJeonseMan, true)
                     : formatEok(afford.effectiveSaleMan, true);
                 const statusBadgeLabel = isPresale
-                  ? complex.presaleStage ?? '분양중'
+                  ? complex.isLivePresalePlace
+                    ? '견본주택'
+                    : complex.presaleStage ?? '분양중'
                   : risk.levelLabel;
                 const secondaryText = isPresale
                   ? complex.dongName || complex.name

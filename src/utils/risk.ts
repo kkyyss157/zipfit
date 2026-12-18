@@ -96,23 +96,82 @@ export function evaluatePropertyRisk(
   });
 
   // 4. 단지 노후도 및 주차/유형 컨디션
-  const age = new Date().getFullYear() - input.builtYear;
+  const currentYear = new Date().getFullYear();
+  const hasVerifiedBuiltYear =
+    input.isBuiltYearVerified !== false &&
+    Number.isFinite(input.builtYear) &&
+    input.builtYear > 1900;
+  const hasVerifiedParking =
+    input.isParkingVerified !== false &&
+    Number.isFinite(input.parkingPerUnit) &&
+    input.parkingPerUnit > 0;
+
   let condLevel: SafetyLevel = 'safe';
-  let condDetail = `준공 ${age}년차, 세대당 주차 ${input.parkingPerUnit.toFixed(2)}대로 거주 편의가 양호합니다.`;
+  let condValueText = '실데이터 미확인';
+  let condDetail =
+    '국토부 공동주택 기본정보 미연동 단지로 준공연도·주차대수는 현장 임장 또는 건축물대장에서 확인해 주세요.';
+
   if (input.propertyType !== 'apartment' && seniorPlusDepositRatioPct >= 70) {
     condLevel = 'danger';
     penalty += 15;
     condDetail =
       '빌라·오피스텔은 아파트 대비 시세 파악이 불투명해 보증금 안전마진을 더욱 보수적으로 잡아야 합니다.';
-  } else if (age >= 25 || input.parkingPerUnit < 0.9) {
-    condLevel = 'caution';
-    penalty += 8;
-    condDetail = `준공 ${age}년차 구축이거나 주차(${input.parkingPerUnit.toFixed(2)}대)가 넉넉하지 않아 임장 시 배관·주차 확인이 필요합니다.`;
+    if (hasVerifiedBuiltYear && hasVerifiedParking) {
+      condValueText = `${input.builtYear}년 · ${input.parkingPerUnit.toFixed(1)}대`;
+    } else if (hasVerifiedBuiltYear) {
+      condValueText = `${input.builtYear}년 · 주차 미확인`;
+    }
+  } else if (hasVerifiedBuiltYear && hasVerifiedParking) {
+    const isFutureMoveIn = input.builtYear > currentYear;
+    const age = Math.max(0, currentYear - input.builtYear);
+    condValueText = isFutureMoveIn
+      ? `${input.builtYear}년 예정 · ${input.parkingPerUnit.toFixed(1)}대`
+      : `${input.builtYear}년 · ${input.parkingPerUnit.toFixed(1)}대`;
+    if (isFutureMoveIn) {
+      if (input.parkingPerUnit < 0.9) {
+        condLevel = 'caution';
+        penalty += 8;
+        condDetail = `${input.builtYear}년 입주 예정이나 세대당 주차(${input.parkingPerUnit.toFixed(2)}대)가 넉넉하지 않아 주차 여건 확인이 필요합니다.`;
+      } else {
+        condDetail = `${input.builtYear}년 입주 예정 신축, 세대당 주차 ${input.parkingPerUnit.toFixed(2)}대 기준입니다.`;
+      }
+    } else if (age >= 25 || input.parkingPerUnit < 0.9) {
+      condLevel = 'caution';
+      penalty += 8;
+      condDetail = `준공 ${age}년차 구축이거나 주차(${input.parkingPerUnit.toFixed(2)}대)가 넉넉하지 않아 임장 시 배관·주차 확인이 필요합니다.`;
+    } else {
+      condDetail = `준공 ${age}년차, 세대당 주차 ${input.parkingPerUnit.toFixed(2)}대로 거주 편의가 양호합니다.`;
+    }
+  } else if (hasVerifiedBuiltYear) {
+    const isFutureMoveIn = input.builtYear > currentYear;
+    const age = Math.max(0, currentYear - input.builtYear);
+    condValueText = isFutureMoveIn
+      ? `${input.builtYear}년 예정 · 주차 미확인`
+      : `${input.builtYear}년 · 주차 미확인`;
+    if (!isFutureMoveIn && age >= 25) {
+      condLevel = 'caution';
+      penalty += 8;
+      condDetail = `준공 ${age}년차 구축입니다. 주차대수는 미연동 상태이므로 현장 임장 시 배관·주차 여건을 함께 확인해 주세요.`;
+    } else {
+      condDetail = isFutureMoveIn
+        ? `${input.builtYear}년 입주 예정 단지입니다. 세대당 주차대수는 입주자모집공고에서 확인해 주세요.`
+        : `준공 ${age}년차 단지입니다. 세대당 주차대수는 미연동 상태이므로 현장 임장 시 확인해 주세요.`;
+    }
+  } else if (hasVerifiedParking) {
+    condValueText = `연식 미확인 · ${input.parkingPerUnit.toFixed(1)}대`;
+    if (input.parkingPerUnit < 0.9) {
+      condLevel = 'caution';
+      penalty += 8;
+      condDetail = `세대당 주차(${input.parkingPerUnit.toFixed(2)}대)가 넉넉하지 않아 임장 시 주차 여건 확인이 필요합니다.`;
+    } else {
+      condDetail = `세대당 주차 ${input.parkingPerUnit.toFixed(2)}대이며, 준공연도는 건축물대장에서 확인해 주세요.`;
+    }
   }
+
   checks.push({
     id: 'condition',
     label: '주거·물리적 컨디션',
-    valueText: `${input.builtYear}년 · ${input.parkingPerUnit.toFixed(1)}대`,
+    valueText: condValueText,
     level: condLevel,
     detail: condDetail,
   });
@@ -167,5 +226,9 @@ export function evaluateComplexRisk(
     parkingPerUnit: complex.parkingPerUnit,
     twoYearSupplyPct: complex.twoYearSupplyPct,
     propertyType: 'apartment',
+    isBuiltYearVerified:
+      complex.isBuiltYearVerified ?? complex.builtYear > 1900,
+    isParkingVerified:
+      complex.isParkingVerified ?? complex.parkingPerUnit > 0,
   });
 }

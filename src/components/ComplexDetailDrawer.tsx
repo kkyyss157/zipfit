@@ -45,7 +45,10 @@ import {
   NearbyTransitSnapshot,
   TransitTravelFilter,
 } from './NearbyTransitOverlay';
-import {getComplexDataSourceMeta} from '../utils/dataSource';
+import {
+  formatComplexSpecLine,
+  getComplexDataSourceMeta,
+} from '../utils/dataSource';
 
 interface ComplexDetailDrawerProps {
   complex: ApartmentComplex;
@@ -218,15 +221,7 @@ export function ComplexDetailDrawer({
 
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums flex-wrap">
-            <span>전용 {complex.areaSqm}㎡ ({complex.areaPyeong}평형)</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {complex.isPresale
-                ? `${complex.builtYear}년 입주예정`
-                : `${complex.builtYear}년식`}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{complex.households.toLocaleString('ko-KR')}세대</span>
+            <span>{formatComplexSpecLine(complex, 'full')}</span>
             {complex.googleRating && (
               <>
                 <span aria-hidden="true">·</span>
@@ -358,9 +353,14 @@ export function ComplexDetailDrawer({
                   </p>
                   {complex.dataSource === 'molit' && (
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {complex.matchedMolitName} · 최근 매매{' '}
-                      {complex.latestSaleDate ?? '-'} ({complex.saleCount ?? 0}건) ·
-                      전세 {complex.latestJeonseDate ?? '-'} ({complex.jeonseCount ?? 0}건)
+                      {complex.matchedMolitName} · 매매{' '}
+                      {(complex.saleCount ?? 0) > 0
+                        ? `${complex.latestSaleDate ?? '-'} (${complex.saleCount}건)`
+                        : '실거래 없음(추정)'}{' '}
+                      · 전세{' '}
+                      {(complex.jeonseCount ?? 0) > 0
+                        ? `${complex.latestJeonseDate ?? '-'} (${complex.jeonseCount}건)`
+                        : '실거래 없음(추정)'}
                     </p>
                   )}
                 </div>

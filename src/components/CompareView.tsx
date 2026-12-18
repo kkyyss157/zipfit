@@ -14,7 +14,10 @@ import {
 } from '../utils/finance';
 import {evaluateComplexRisk} from '../utils/risk';
 import {estimateTransitMinutes} from '../utils/commute';
-import {getComplexDataSourceMeta} from '../utils/dataSource';
+import {
+  formatComplexSpecLine,
+  getComplexDataSourceMeta,
+} from '../utils/dataSource';
 
 interface CompareViewProps {
   comparedComplexes: ApartmentComplex[];
@@ -119,7 +122,7 @@ export function CompareView({
                           {c.name}
                         </button>
                         <div className="text-xs font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                          {c.areaPyeong}평형 · {c.builtYear}년식 · {c.households.toLocaleString('ko-KR')}세대
+                          {formatComplexSpecLine(c, 'compact')}
                         </div>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
