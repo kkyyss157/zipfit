@@ -505,7 +505,7 @@ export function AuthAccountModal({
             <>
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3">
                 <div className="flex items-center gap-3">
-                  {user.photoURL ? (
+                  {user.photoURL && user.photoURL.startsWith('https://') ? (
                     <img
                       src={user.photoURL}
                       alt={user.displayName || '프로필'}

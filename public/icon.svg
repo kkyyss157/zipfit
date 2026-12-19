@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="zipfitBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d4ed8" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="zipfitAccent" x1="256" y1="220" x2="256" y2="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#zipfitBg)" />
+  <!-- Minimalist architectural roof -->
+  <path
+    d="M116 248L256 128L396 248"
+    stroke="#ffffff"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- House body -->
+  <path
+    d="M156 232V364C156 377.255 166.745 388 180 388H332C345.255 388 356 377.255 356 364V232"
+    fill="#ffffff"
+  />
+  <!-- Map-pin / doorway accent -->
+  <path
+    d="M256 244C231.699 244 212 263.699 212 288C212 318.8 256 362 256 362C256 362 300 318.8 300 288C300 263.699 280.301 244 256 244Z"
+    fill="url(#zipfitAccent)"
+  />
+  <circle cx="256" cy="286" r="16" fill="#ffffff" />
+</svg>

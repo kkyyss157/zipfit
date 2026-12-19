@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {User} from 'firebase/auth';
 import {ActiveTab} from '../types/housing';
+import {PWAInstallButton} from './PWAInstallButton';
 
 interface MobileBottomNavProps {
   activeTab: ActiveTab;
@@ -187,6 +188,11 @@ export function MobileBottomNav({
                   </div>
                 </div>
               </button>
+
+              <PWAInstallButton
+                variant="card"
+                onActionComplete={() => setIsMoreOpen(false)}
+              />
             </div>
           </div>
         </div>

@@ -30,6 +30,7 @@ import {OnboardingModal} from './components/OnboardingModal';
 import {ShareModal} from './components/ShareModal';
 import {AuthAccountModal} from './components/AuthAccountModal';
 import {PrivacyPolicyModal} from './components/PrivacyPolicyModal';
+import {OfflineIndicator} from './components/OfflineIndicator';
 import {useAuth} from './contexts/AuthContext';
 import {
   loadUserCloudData,
@@ -209,6 +210,7 @@ export default function App() {
   >('idle');
 
   const cloudHydratedUidRef = useRef<string | null>(null);
+  const prevSignedInUidRef = useRef<string | null>(null);
   const isHydratingCloudRef = useRef<boolean>(false);
   const complexSyncTimersRef = useRef<
     Record<string, ReturnType<typeof setTimeout>>
@@ -411,10 +413,60 @@ export default function App() {
     complexSyncTimersRef.current = {};
   }, []);
 
+  const resetPrivateUserState = useCallback(() => {
+    clearPendingComplexTimers();
+    cloudHydratedUidRef.current = null;
+    isHydratingCloudRef.current = false;
+    setCloudSyncStatus('idle');
+    setProfile(DEFAULT_FINANCE_PROFILE);
+    setCommute(DEFAULT_COMMUTE_CONFIG);
+    setOverrides({});
+    setChecklists({});
+    setCompareIds([]);
+    setCompareSnapshots({});
+    setFavoriteIds([]);
+    setFavoriteSnapshots({});
+    latestStateRef.current = {
+      ...latestStateRef.current,
+      profile: DEFAULT_FINANCE_PROFILE,
+      commute: DEFAULT_COMMUTE_CONFIG,
+      overrides: {},
+      checklists: {},
+      compareIds: [],
+      compareSnapshots: {},
+      favoriteIds: [],
+      favoriteSnapshots: {},
+    };
+    try {
+      const keysToClear = [
+        STORAGE_KEYS.profile,
+        STORAGE_KEYS.commute,
+        STORAGE_KEYS.overrides,
+        STORAGE_KEYS.checklists,
+        STORAGE_KEYS.compareIds,
+        STORAGE_KEYS.compareSnapshots,
+        STORAGE_KEYS.favoriteIds,
+        STORAGE_KEYS.favoriteSnapshots,
+      ];
+      keysToClear.forEach((key) => window.localStorage.removeItem(key));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [clearPendingComplexTimers]);
+
   // Hydrate or seed user cloud data once authenticated and email-verified
   useEffect(() => {
     if (!authReady) return;
     clearPendingComplexTimers();
+
+    const prevUid = prevSignedInUidRef.current;
+    const nextUid = user?.uid ?? null;
+
+    // Wipe previous signed-in user's cached financial profile & saved items on sign-out or account switch
+    if (prevUid !== null && prevUid !== nextUid) {
+      resetPrivateUserState();
+    }
+    prevSignedInUidRef.current = nextUid;
 
     if (!user) {
       cloudHydratedUidRef.current = null;
@@ -526,6 +578,7 @@ export default function App() {
     user?.uid,
     user?.emailVerified,
     clearPendingComplexTimers,
+    resetPrivateUserState,
     initialSharedLink,
   ]);
 
@@ -789,34 +842,9 @@ export default function App() {
   );
 
   const handleAccountDeleted = useCallback(() => {
-    clearPendingComplexTimers();
-    cloudHydratedUidRef.current = null;
-    isHydratingCloudRef.current = false;
-    setCloudSyncStatus('idle');
-    setProfile(DEFAULT_FINANCE_PROFILE);
-    setCommute(DEFAULT_COMMUTE_CONFIG);
-    setOverrides({});
-    setChecklists({});
-    setCompareIds([]);
-    setCompareSnapshots({});
-    setFavoriteIds([]);
-    setFavoriteSnapshots({});
-    try {
-      const keysToClear = [
-        STORAGE_KEYS.profile,
-        STORAGE_KEYS.commute,
-        STORAGE_KEYS.overrides,
-        STORAGE_KEYS.checklists,
-        STORAGE_KEYS.compareIds,
-        STORAGE_KEYS.compareSnapshots,
-        STORAGE_KEYS.favoriteIds,
-        STORAGE_KEYS.favoriteSnapshots,
-      ];
-      keysToClear.forEach((key) => window.localStorage.removeItem(key));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [clearPendingComplexTimers]);
+    prevSignedInUidRef.current = null;
+    resetPrivateUserState();
+  }, [resetPrivateUserState]);
 
   const handleShareComplex = useCallback(
     (complex: ApartmentComplex) => {
@@ -1105,6 +1133,9 @@ export default function App() {
           open={isPrivacyModalOpen}
           onClose={() => setIsPrivacyModalOpen(false)}
         />
+
+        {/* PWA Offline Connectivity Banner */}
+        <OfflineIndicator />
       </div>
     </KakaoMapProvider>
   );

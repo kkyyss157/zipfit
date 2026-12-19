@@ -522,19 +522,18 @@ export async function deleteAllUserCloudData(uid: string): Promise<void> {
 
   if (!userExists) return;
 
-  // Delete all subcollection docs first while parent user doc still exists (Master Gate)
+  // Delete all subcollection docs in paginated batches first while parent user doc still exists (Master Gate)
   const savedPath = `users/${uid}/savedComplexes`;
   try {
-    const q = query(
-      collection(db, 'users', uid, 'savedComplexes'),
-      where('uid', '==', uid),
-      limit(400)
-    );
-    const snap = await getDocs(q);
-    if (!snap.empty) {
+    const savedCol = collection(db, 'users', uid, 'savedComplexes');
+    for (let round = 0; round < 50; round += 1) {
+      const q = query(savedCol, where('uid', '==', uid), limit(400));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
       const batch = writeBatch(db);
       snap.forEach((d) => batch.delete(d.ref));
       await batch.commit();
+      if (snap.size < 400) break;
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, savedPath);

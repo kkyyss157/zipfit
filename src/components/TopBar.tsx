@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {User} from 'firebase/auth';
 import {ActiveTab} from '../types/housing';
+import {PWAInstallButton} from './PWAInstallButton';
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -157,11 +158,6 @@ export function TopBar({
           }}
           className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 rounded inline-flex items-center gap-2 leading-none"
         >
-          <img
-            src="/assets/aistudio/_________________b82f8036.png"
-            alt="ZIPFIT 집핏 아이콘"
-            className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg object-cover shrink-0 shadow-xs"
-          />
           <span className="inline-flex items-baseline gap-1.5">
             <span className="text-blue-700 dark:text-blue-400">ZIPFIT</span>
             <span>집핏</span>
@@ -169,6 +165,7 @@ export function TopBar({
         </button>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <PWAInstallButton variant="header" />
           <button
             type="button"
             onClick={onOpenOnboarding}
@@ -191,7 +188,7 @@ export function TopBar({
           >
             {user ? (
               <>
-                {user.photoURL ? (
+                {user.photoURL && user.photoURL.startsWith('https://') ? (
                   <img
                     src={user.photoURL}
                     alt="프로필"

@@ -182,13 +182,23 @@ export function AuthProvider({children}: {children: ReactNode}) {
       (p) => p.providerId === 'password'
     );
 
-    // If email/password user provided password upfront, reauthenticate before destructive cleanup
+    // Re-authenticate before destructive Firestore cleanup so user data is never wiped if auth fails
     if (isPassword && passwordForReauth && current.email) {
       const cred = EmailAuthProvider.credential(
         current.email,
         passwordForReauth
       );
       await reauthenticateWithCredential(current, cred);
+    } else if (isGoogle) {
+      const lastSignInMs = current.metadata.lastSignInTime
+        ? Date.parse(current.metadata.lastSignInTime)
+        : 0;
+      const isStaleSession =
+        !Number.isFinite(lastSignInMs) ||
+        Date.now() - lastSignInMs > 4 * 60 * 1000;
+      if (isStaleSession) {
+        await reauthenticateWithPopup(current, googleProvider);
+      }
     }
 
     // Delete cloud Firestore data first while user is still authenticated

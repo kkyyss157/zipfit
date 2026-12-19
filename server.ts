@@ -7,7 +7,6 @@ import {
   getMolitKeyConfig,
   matchPlacesWithMolit,
   type PlaceMatchInput,
-  probeAptBasicPipeline,
 } from './server/molitService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -19,7 +18,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({limit: '200kb'}));
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader(
@@ -30,6 +29,12 @@ async function startServer() {
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=(self)'
     );
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains'
+      );
+    }
     next();
   });
 
@@ -160,9 +165,12 @@ async function startServer() {
         ? 'https://dapi.kakao.com/v2/local/search/category.json'
         : 'https://dapi.kakao.com/v2/local/search/keyword.json';
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
     try {
       const upstream = await fetch(`${endpoint}?${params.toString()}`, {
         headers: {Authorization: `KakaoAK ${restKey}`},
+        signal: controller.signal,
       });
       if (!upstream.ok) {
         res.status(502).json({
@@ -184,6 +192,8 @@ async function startServer() {
         error: '카카오 로컬 검색 요청에 실패했습니다.',
         documents: [],
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   });
 
@@ -219,11 +229,14 @@ async function startServer() {
       priority: 'RECOMMEND',
     });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
     try {
       const upstream = await fetch(
         `https://apis-navi.kakaomobility.com/v1/directions?${params.toString()}`,
         {
           headers: {Authorization: `KakaoAK ${restKey}`},
+          signal: controller.signal,
         }
       );
       if (!upstream.ok) {
@@ -277,24 +290,8 @@ async function startServer() {
         configured: true,
         error: '카카오내비 경로 요청 중 오류가 발생했습니다.',
       });
-    }
-  });
-
-  app.get('/api/apartments/basic', async (req: Request, res: Response) => {
-    const lawdCd =
-      typeof req.query.lawdCd === 'string'
-        ? req.query.lawdCd.trim()
-        : '11440';
-    if (!LAWD_CD_REGEX.test(lawdCd)) {
-      res.status(400).json({error: '유효한 5자리 법정동 코드(lawdCd)가 필요합니다.'});
-      return;
-    }
-    try {
-      const result = await probeAptBasicPipeline(lawdCd);
-      res.json(result);
-    } catch (err) {
-      console.error('Failed to probe MOLIT basic pipeline:', err);
-      res.status(502).json({error: '단지 기본정보 상태를 확인하는 중 오류가 발생했습니다.'});
+    } finally {
+      clearTimeout(timeoutId);
     }
   });
 
@@ -321,20 +318,21 @@ async function startServer() {
         configured: false,
         lawdCd,
         summaries: [],
-        errors: ['MOLIT API 키가 아직 설정되지 않았습니다.'],
       });
       return;
     }
 
     try {
       const result = await getDistrictDealSummaries(lawdCd, months);
+      if (result.errors.length > 0) {
+        console.warn('MOLIT district query partial errors:', result.errors);
+      }
       res.json({
         configured: true,
         lawdCd,
         months,
         count: result.summaries.length,
         summaries: result.summaries,
-        errors: result.errors,
       });
     } catch (err) {
       console.error('Failed to query MOLIT district summaries:', err);
@@ -390,7 +388,13 @@ async function startServer() {
 
     try {
       const result = await matchPlacesWithMolit(validCodes, validPlaces);
-      res.json(result);
+      if (result.errors.length > 0) {
+        console.warn('MOLIT match partial errors:', result.errors);
+      }
+      res.json({
+        configured: result.configured,
+        matches: result.matches,
+      });
     } catch (err) {
       console.error('Failed to match places with MOLIT data:', err);
       res.status(502).json({
