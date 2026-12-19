@@ -21,7 +21,7 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'ZIPFIT 집핏 — 스마트 주거 탐색',
+          name: 'ZIPFIT 집핏',
           short_name: 'ZIPFIT 집핏',
           description:
             '내 예산(DSR)·맞벌이 출퇴근·전세/매매 안전도를 한 번에 비교하는 스마트 주거 의사결정 지도',
