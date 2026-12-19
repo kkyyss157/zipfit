@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "kr.zipfit.twa",
+        "sha256_cert_fingerprints": ["F0:9F:FC:25:05:DA:79:31:6D:4D:9D:3B:CE:98:01:FB:FF:06:A5:7E:47:5A:70:D7:0A:45:49:01:49:9F:18:60"]
+      }
+    }]
