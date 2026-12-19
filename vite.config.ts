@@ -26,6 +26,8 @@ export default defineConfig(() => {
           description:
             '내 예산(DSR)·맞벌이 출퇴근·전세/매매 안전도를 한 번에 비교하는 스마트 주거 의사결정 지도',
           lang: 'ko',
+          dir: 'ltr',
+          categories: ['lifestyle', 'finance', 'navigation'],
           theme_color: '#1d4ed8',
           background_color: '#f8fafc',
           display: 'standalone',

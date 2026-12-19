@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, {type Request, type Response} from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import {
   getDistrictDealSummaries,
@@ -19,6 +20,19 @@ async function startServer() {
   app.use(express.json({limit: '200kb'}));
 
   app.use((req, res, next) => {
+    const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '')
+      .toString()
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (hostHeader === 'www.zipfit.kr') {
+      const targetPath = req.originalUrl.startsWith('/')
+        ? `/${req.originalUrl.replace(/^\/+/, '')}`
+        : '/';
+      res.redirect(301, `https://zipfit.kr${targetPath}`);
+      return;
+    }
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader(
@@ -407,17 +421,58 @@ async function startServer() {
     res.status(404).json({error: '지원하지 않는 API 경로입니다.'});
   });
 
+  const httpServer = http.createServer(app);
+
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' &&
+      fs.existsSync(path.join(distDir, 'index.html')));
+
+  // Serve /.well-known (e.g., Android TWA assetlinks.json) with dotfiles explicitly allowed
+  const wellKnownDir = isProduction
+    ? path.join(distDir, '.well-known')
+    : path.resolve(process.cwd(), 'public', '.well-known');
+  app.use(
+    '/.well-known',
+    express.static(wellKnownDir, {
+      dotfiles: 'allow',
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.json')) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        }
+      },
+    })
+  );
+
   // Mount Vite dev middleware in development, or serve built assets in production
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
-      server: {middlewareMode: true},
+      server: {
+        middlewareMode: true,
+        hmr: {server: httpServer},
+        allowedHosts: true,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader(
+              'Content-Type',
+              'application/manifest+json; charset=utf-8'
+            );
+          } else if (path.basename(filePath) === 'sw.js') {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
@@ -428,7 +483,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ZipFit server listening on http://0.0.0.0:${PORT}`);
   });
 }

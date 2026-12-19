@@ -97,7 +97,7 @@ export function buildShareUrl(options: {
   const origin =
     typeof window !== 'undefined'
       ? `${window.location.origin}${window.location.pathname}`
-      : 'https://zipfit.netlify.app/';
+      : 'https://zipfit.kr/';
   const params = new URLSearchParams();
   params.set('zf', '1');
   params.set('cash', String(Math.round(options.profile.cashMan)));
